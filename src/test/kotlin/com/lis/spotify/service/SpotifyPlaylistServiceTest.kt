@@ -198,6 +198,7 @@ class SpotifyPlaylistServiceTest {
     verify(exactly = 0) { spied.addTracksToPlaylist(any(), any(), any()) }
   }
 
-  private fun playlistItems(ids: List<String>) =
-    ids.map { PlaylistTrack(Track(it, "Song", emptyList(), Album("album", "Album", emptyList()))) }
+  private fun playlistItems(ids: List<String>) = ids.map {
+    PlaylistTrack(Track(it, "Song", emptyList(), Album("album", "Album", emptyList())))
+  }
 }

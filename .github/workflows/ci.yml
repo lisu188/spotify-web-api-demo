@@ -31,23 +31,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
 
       - name: Verify Kotlin formatting
-        id: formatting
         run: ./gradlew ktfmtCheck
-
-      - name: Capture formatter patch for repair
-        if: failure() && steps.formatting.outcome == 'failure'
-        run: |
-          ./gradlew ktfmtFormat
-          git diff --no-color -- src > formatting.patch
-          cat formatting.patch
-
-      - name: Upload formatter patch
-        if: failure() && steps.formatting.outcome == 'failure'
-        uses: actions/upload-artifact@v7
-        with:
-          name: formatting-patch
-          path: formatting.patch
-          if-no-files-found: error
 
       - name: Build, test, and verify coverage
         run: ./gradlew build
