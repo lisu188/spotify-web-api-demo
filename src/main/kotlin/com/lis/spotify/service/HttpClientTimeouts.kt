@@ -1,7 +1,7 @@
 package com.lis.spotify.service
 
 import java.time.Duration
-import org.springframework.boot.web.client.RestTemplateBuilder
+import org.springframework.boot.restclient.RestTemplateBuilder
 
 internal val DEFAULT_HTTP_CONNECT_TIMEOUT: Duration = Duration.ofSeconds(5)
 internal val DEFAULT_HTTP_READ_TIMEOUT: Duration = Duration.ofSeconds(30)
