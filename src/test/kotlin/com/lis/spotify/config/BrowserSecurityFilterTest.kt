@@ -68,7 +68,10 @@ class BrowserSecurityFilterTest {
   fun comparesCompleteOriginsIncludingSchemePortAndHost() {
     assertTrue(WebSecurity.sameOrigin("https://music.example", "https://music.example:443/jobs"))
     assertFalse(
-      WebSecurity.sameOrigin("https://music.example.attacker.example", "https://music.example/jobs")
+      WebSecurity.sameOrigin(
+        "https://music.example.attacker.example",
+        "https://music.example/jobs",
+      ),
     )
     assertFalse(WebSecurity.sameOrigin("http://music.example", "https://music.example/jobs"))
     assertFalse(WebSecurity.sameOrigin("https://music.example:8443", "https://music.example/jobs"))

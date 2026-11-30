@@ -24,23 +24,22 @@ internal object WebSecurity {
     request.isSecure ||
       runCatching { URI(AppEnvironment.BASE_URL).scheme.equals("https", true) }.getOrDefault(false)
 
-  fun sameOrigin(origin: String, target: String): Boolean =
-    runCatching {
-        val source = URI(origin)
-        val destination = URI(target)
-        fun effectivePort(uri: URI) =
-          if (uri.port != -1) uri.port else if (uri.scheme.equals("https", true)) 443 else 80
-        source.scheme in listOf("http", "https") &&
-          source.host != null &&
-          source.userInfo == null &&
-          source.rawQuery == null &&
-          source.rawFragment == null &&
-          source.path.orEmpty().isEmpty() &&
-          source.scheme.equals(destination.scheme, true) &&
-          source.host.equals(destination.host, true) &&
-          effectivePort(source) == effectivePort(destination)
-      }
-      .getOrDefault(false)
+  fun sameOrigin(origin: String, target: String): Boolean = runCatching {
+    val source = URI(origin)
+    val destination = URI(target)
+    fun effectivePort(uri: URI) =
+      if (uri.port != -1) uri.port else if (uri.scheme.equals("https", true)) 443 else 80
+    source.scheme in listOf("http", "https") &&
+      source.host != null &&
+      source.userInfo == null &&
+      source.rawQuery == null &&
+      source.rawFragment == null &&
+      source.path.orEmpty().isEmpty() &&
+      source.scheme.equals(destination.scheme, true) &&
+      source.host.equals(destination.host, true) &&
+      effectivePort(source) == effectivePort(destination)
+  }
+    .getOrDefault(false)
 }
 
 /** Cookie-authenticated writes require a same-origin AJAX request; CORS is never enabled. */

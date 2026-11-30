@@ -19,10 +19,10 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.http.client.HttpRedirects
-import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT
 import org.springframework.boot.resttestclient.TestRestTemplate
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT
 import org.springframework.http.HttpStatus
 import org.springframework.test.annotation.DirtiesContext
 import org.springframework.test.context.DynamicPropertyRegistry
@@ -77,8 +77,7 @@ class LastFmAuthenticationControllerIT @Autowired constructor(private val rest: 
 
   @Test
   fun authenticateUserRedirects() {
-    val noRedirect =
-      rest.withRedirects(HttpRedirects.DONT_FOLLOW)
+    val noRedirect = rest.withRedirects(HttpRedirects.DONT_FOLLOW)
     val response =
       noRedirect.getForEntity("/auth/lastfm?lastFmLogin=saved-login", String::class.java)
     val cookies = response.headers["Set-Cookie"].orEmpty()
@@ -92,8 +91,7 @@ class LastFmAuthenticationControllerIT @Autowired constructor(private val rest: 
 
   @Test
   fun authenticateUserIgnoresForwardedHostForCallback() {
-    val noRedirect =
-      rest.withRedirects(HttpRedirects.DONT_FOLLOW)
+    val noRedirect = rest.withRedirects(HttpRedirects.DONT_FOLLOW)
     val headers = org.springframework.http.HttpHeaders()
     headers.add("X-Forwarded-Proto", "https")
     headers.add("X-Forwarded-Host", "attacker.example")
@@ -121,10 +119,9 @@ class LastFmAuthenticationControllerIT @Autowired constructor(private val rest: 
   fun callbackSetsCookie() {
     stubFor(
       post(urlPathEqualTo("/2.0/"))
-        .willReturn(okJson("""{"session":{"key":"val","name":"login"}}"""))
+        .willReturn(okJson("""{"session":{"key":"val","name":"login"}}""")),
     )
-    val noRedirect =
-      rest.withRedirects(HttpRedirects.DONT_FOLLOW)
+    val noRedirect = rest.withRedirects(HttpRedirects.DONT_FOLLOW)
     val headers = org.springframework.http.HttpHeaders()
     headers.add(org.springframework.http.HttpHeaders.COOKIE, "lastFmAuthState=state")
     val response =
@@ -146,8 +143,7 @@ class LastFmAuthenticationControllerIT @Autowired constructor(private val rest: 
   @Test
   fun callbackUsesSavedLoginWhenSessionNameMissing() {
     stubFor(post(urlPathEqualTo("/2.0/")).willReturn(okJson("""{"session":{"key":"val"}}""")))
-    val noRedirect =
-      rest.withRedirects(HttpRedirects.DONT_FOLLOW)
+    val noRedirect = rest.withRedirects(HttpRedirects.DONT_FOLLOW)
     val headers = org.springframework.http.HttpHeaders()
     headers.add(
       org.springframework.http.HttpHeaders.COOKIE,
@@ -172,14 +168,15 @@ class LastFmAuthenticationControllerIT @Autowired constructor(private val rest: 
 
   @Test
   fun callbackMissingTokenRedirectsToError() {
-    val noRedirect =
-      rest.withRedirects(HttpRedirects.DONT_FOLLOW)
+    val noRedirect = rest.withRedirects(HttpRedirects.DONT_FOLLOW)
 
     val response = noRedirect.getForEntity("/auth/lastfm/callback", String::class.java)
 
     assertAll(
       { assertEquals(HttpStatus.FOUND, response.statusCode) },
-      { assertTrue(response.headers.location!!.toString().endsWith("/?auth=lastfm-invalid-state")) },
+      {
+        assertTrue(response.headers.location!!.toString().endsWith("/?auth=lastfm-invalid-state"))
+      },
     )
   }
 }

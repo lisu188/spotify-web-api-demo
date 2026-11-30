@@ -61,11 +61,11 @@ class PrivateMoodTaxonomyServiceTest {
 
     val happyProfile =
       service.analyzePrivateMoodLyrics(
-        "We dance in the sunshine, smiling, feeling alive all night long"
+        "We dance in the sunshine, smiling, feeling alive all night long",
       )
     val sadProfile =
       service.analyzePrivateMoodLyrics(
-        "Lonely tears and a broken heart, I cry in the dark without you"
+        "Lonely tears and a broken heart, I cry in the dark without you",
       )
 
     assertTrue(happyProfile.happyScore > happyProfile.sadScore)
@@ -104,12 +104,12 @@ class PrivateMoodTaxonomyServiceTest {
         happySong.artist.lowercase() to
           happySong.title.lowercase() to
           service.analyzePrivateMoodLyrics(
-            "We dance in the sunshine, smiling, feeling alive and free"
+            "We dance in the sunshine, smiling, feeling alive and free",
           ),
         sadSong.artist.lowercase() to
           sadSong.title.lowercase() to
           service.analyzePrivateMoodLyrics(
-            "Lonely tears and a broken heart, I cry in the dark without you"
+            "Lonely tears and a broken heart, I cry in the dark without you",
           ),
       )
 

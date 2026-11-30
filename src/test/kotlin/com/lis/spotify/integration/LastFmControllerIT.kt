@@ -25,10 +25,10 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.http.client.HttpRedirects
-import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT
 import org.springframework.boot.resttestclient.TestRestTemplate
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT
 import org.springframework.http.HttpEntity
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
@@ -119,9 +119,9 @@ constructor(private val rest: TestRestTemplate, private val spotify: SpotifyAuth
                 }
               }
               """
-                .trimIndent()
-            )
-          )
+                .trimIndent(),
+            ),
+          ),
       )
     }
 
@@ -169,9 +169,9 @@ constructor(private val rest: TestRestTemplate, private val spotify: SpotifyAuth
                   }
                 }
                 """
-                  .trimIndent()
-              )
-            )
+                  .trimIndent(),
+              ),
+            ),
         )
       }
 
@@ -217,10 +217,10 @@ constructor(private val rest: TestRestTemplate, private val spotify: SpotifyAuth
                 }
               }
               """
-                .trimIndent()
+                .trimIndent(),
             )
-            .withFixedDelay(100)
-        )
+            .withFixedDelay(100),
+        ),
     )
     val path = "/api/lastfm/users/login/monthly-history?from=2025-11&to=2025-11&limit=50"
 
@@ -272,9 +272,9 @@ constructor(private val rest: TestRestTemplate, private val spotify: SpotifyAuth
               }
             }
             """
-              .trimIndent()
-          )
-        )
+              .trimIndent(),
+          ),
+        ),
     )
 
     val resp =
@@ -305,7 +305,7 @@ constructor(private val rest: TestRestTemplate, private val spotify: SpotifyAuth
       get(urlPathEqualTo("/2.0/"))
         .withQueryParam("method", equalTo("user.getInfo"))
         .withQueryParam("user", equalTo("login"))
-        .willReturn(okJson("""{"user":{"name":"login"}}"""))
+        .willReturn(okJson("""{"user":{"name":"login"}}""")),
     )
     val resp =
       rest.postForEntity(
@@ -314,7 +314,7 @@ constructor(private val rest: TestRestTemplate, private val spotify: SpotifyAuth
           HttpHeaders().apply {
             set("X-Requested-With", "XMLHttpRequest")
             set(HttpHeaders.COOKIE, "clientId=session_verify")
-          }
+          },
         ),
         Boolean::class.java,
       )
@@ -328,8 +328,8 @@ constructor(private val rest: TestRestTemplate, private val spotify: SpotifyAuth
         .withQueryParam("method", equalTo("user.getInfo"))
         .withQueryParam("user", equalTo("login"))
         .willReturn(
-          aResponse().withStatus(404).withBody("""{"error":6,"message":"User not found"}""")
-        )
+          aResponse().withStatus(404).withBody("""{"error":6,"message":"User not found"}"""),
+        ),
     )
     val resp =
       rest.postForEntity(
@@ -338,7 +338,7 @@ constructor(private val rest: TestRestTemplate, private val spotify: SpotifyAuth
           HttpHeaders().apply {
             set("X-Requested-With", "XMLHttpRequest")
             set(HttpHeaders.COOKIE, "clientId=session_verify")
-          }
+          },
         ),
         Boolean::class.java,
       )
@@ -351,10 +351,9 @@ constructor(private val rest: TestRestTemplate, private val spotify: SpotifyAuth
       get(urlPathEqualTo("/2.0/"))
         .withQueryParam("method", equalTo("user.getInfo"))
         .withQueryParam("user", equalTo("login"))
-        .willReturn(aResponse().withStatus(401).withBody("""{"error":17,"message":"Login"}"""))
+        .willReturn(aResponse().withStatus(401).withBody("""{"error":17,"message":"Login"}""")),
     )
-    val noRedirect =
-      rest.withRedirects(HttpRedirects.DONT_FOLLOW)
+    val noRedirect = rest.withRedirects(HttpRedirects.DONT_FOLLOW)
     val resp =
       noRedirect.postForEntity(
         "/verifyLastFmId/login",
@@ -362,7 +361,7 @@ constructor(private val rest: TestRestTemplate, private val spotify: SpotifyAuth
           HttpHeaders().apply {
             set("X-Requested-With", "XMLHttpRequest")
             set(HttpHeaders.COOKIE, "clientId=session_verify")
-          }
+          },
         ),
         String::class.java,
       )

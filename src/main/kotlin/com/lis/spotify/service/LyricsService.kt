@@ -300,7 +300,7 @@ class LyricsService(
   }
 
   private fun classifyPrivateMoodLyricsWithOpenAi(
-    lyricsByKey: Map<Pair<String, String>, String>
+    lyricsByKey: Map<Pair<String, String>, String>,
   ): Map<Pair<String, String>, PrivateMoodTaxonomyService.PrivateMoodLyricsProfile> {
     val entries =
       lyricsByKey.entries.mapIndexed { index, (key, lyrics) ->
@@ -391,7 +391,7 @@ class LyricsService(
   }
 
   private fun classifyOpenAiBatch(
-    entries: List<OpenAiMoodRequestSong>
+    entries: List<OpenAiMoodRequestSong>,
   ): Map<Pair<String, String>, PrivateMoodTaxonomyService.PrivateMoodLyricsProfile> {
     if (entries.isEmpty()) {
       return emptyMap()
@@ -432,7 +432,7 @@ class LyricsService(
             "title" to it.key.second,
             "lyrics" to it.lyrics,
           )
-        }
+        },
       )
 
     return mapOf(
@@ -734,7 +734,7 @@ class LyricsService(
                       ),
                     "additionalProperties" to false,
                   ),
-              )
+              ),
           ),
         "additionalProperties" to false,
         "required" to listOf("assessments"),

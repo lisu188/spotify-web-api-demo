@@ -24,7 +24,8 @@ class SpotifyTopPlaylistsRefreshService(
   @Value("\${spotify.top-playlists.refresh-token:}") private val refreshToken: String,
   @Value("\${spotify.top-playlists.refresh-on-startup:true}")
   private val refreshOnStartupEnabled: Boolean,
-  @Value("\${spotify.top-playlists.refresh-trigger-token:}") private val refreshTriggerToken: String,
+  @Value("\${spotify.top-playlists.refresh-trigger-token:}")
+  private val refreshTriggerToken: String,
 ) {
   private val clock: Clock = Clock.systemUTC()
   private val refreshTokenCacheClientId = "configured-top-playlists-refresh-${UUID.randomUUID()}"
