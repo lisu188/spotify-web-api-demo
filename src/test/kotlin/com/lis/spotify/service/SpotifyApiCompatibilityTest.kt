@@ -65,7 +65,7 @@ class SpotifyApiCompatibilityTest {
           {}
         ],"next":"$playlistUrl?offset=9"}""",
           MediaType.APPLICATION_JSON,
-        )
+        ),
       )
     spotify
       .expect(requestTo("$playlistUrl?offset=9"))
@@ -74,7 +74,7 @@ class SpotifyApiCompatibilityTest {
         withSuccess(
           """{"items":[{"item":${trackJson("next-page")}}],"next":null}""",
           MediaType.APPLICATION_JSON,
-        )
+        ),
       )
 
     assertEquals(
@@ -96,7 +96,7 @@ class SpotifyApiCompatibilityTest {
       .andExpect(method(HttpMethod.DELETE))
       .andExpect(
         content()
-          .json("""{"items":[{"uri":"spotify:track:first"},{"uri":"spotify:track:second"}]}""")
+          .json("""{"items":[{"uri":"spotify:track:first"},{"uri":"spotify:track:second"}]}"""),
       )
       .andRespond(withSuccess("""{"snapshot_id":"deleted"}""", MediaType.APPLICATION_JSON))
     spotify
@@ -144,7 +144,7 @@ class SpotifyApiCompatibilityTest {
       .expect(requestTo(playlistUrl))
       .andExpect(method(HttpMethod.GET))
       .andRespond(
-        withSuccess(pageJson(listOf("original") + desired.take(100)), MediaType.APPLICATION_JSON)
+        withSuccess(pageJson(listOf("original") + desired.take(100)), MediaType.APPLICATION_JSON),
       )
     spotify
       .expect(requestTo(playlistUrl))
@@ -205,7 +205,7 @@ class SpotifyApiCompatibilityTest {
           """{"items":[{"item":${trackJson("same")}},{"item":${trackJson("same")}},
           {"item":{"id":"episode","type":"episode"}}],"next":null}""",
           MediaType.APPLICATION_JSON,
-        )
+        ),
       )
 
     val exception =
@@ -234,7 +234,7 @@ class SpotifyApiCompatibilityTest {
         withSuccess(
           """{"tracks":{"items":[${trackJson("match", "band")},${trackJson("wrong", "other-band")}]}}""",
           MediaType.APPLICATION_JSON,
-        )
+        ),
       )
 
     assertEquals(
