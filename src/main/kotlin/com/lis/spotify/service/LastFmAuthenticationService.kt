@@ -10,7 +10,7 @@ import java.time.Clock
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import org.slf4j.LoggerFactory
-import org.springframework.boot.web.client.RestTemplateBuilder
+import org.springframework.boot.restclient.RestTemplateBuilder
 import org.springframework.http.HttpEntity
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
@@ -41,7 +41,7 @@ class LastFmAuthenticationService(
     val now = Instant.now(clock)
     sessionCache[login] = sessionKey
     lastFmSessionStore.save(
-      StoredLastFmSession(login = login, sessionKey = sessionKey, updatedAt = now)
+      StoredLastFmSession(login = login, sessionKey = sessionKey, updatedAt = now),
     )
     logger.info("Stored session for {}", login)
   }

@@ -84,8 +84,8 @@ class SpotifySearchServiceTest {
               listOf(Artist("artist-1", "Tame Impala")),
               Album("album-1", "Currents", emptyList()),
             ),
-          )
-        )
+          ),
+        ),
       )
 
     val bestId =
@@ -114,8 +114,8 @@ class SpotifySearchServiceTest {
               listOf(Artist("artist-2", "Different Artist")),
               Album("album-2", "Compilation", emptyList()),
             ),
-          )
-        )
+          ),
+        ),
       )
 
     val bestId = service.selectClosestTrackId(Song("Fleetwood Mac", "Dreams"), result)
@@ -191,8 +191,8 @@ class SpotifySearchServiceTest {
     val result =
       SearchResult(
         SearchResultInternal(
-          listOf(Track("1", "t", listOf(Artist("2", "a")), Album("3", "al", emptyList())))
-        )
+          listOf(Track("1", "t", listOf(Artist("2", "a")), Album("3", "al", emptyList()))),
+        ),
       )
     coEvery { rest.doRequestSuspending(any(), any(), any<() -> Any>()) } returns result
 
@@ -250,8 +250,8 @@ class SpotifySearchServiceTest {
                 listOf(Artist("artist-$trackIndex", "artist-$trackIndex")),
                 Album("album-$trackIndex", "album-$trackIndex", emptyList()),
               )
-            }
-          )
+            },
+          ),
         )
       }
 
@@ -283,8 +283,8 @@ class SpotifySearchServiceTest {
     val result =
       SearchResult(
         SearchResultInternal(
-          listOf(Track("1", "t", listOf(Artist("2", "a")), Album("3", "al", emptyList())))
-        )
+          listOf(Track("1", "t", listOf(Artist("2", "a")), Album("3", "al", emptyList()))),
+        ),
       )
     val exception =
       HttpServerErrorException.create(
@@ -315,8 +315,8 @@ class SpotifySearchServiceTest {
     val result =
       SearchResult(
         SearchResultInternal(
-          listOf(Track("1", "t", listOf(Artist("2", "a")), Album("3", "al", emptyList())))
-        )
+          listOf(Track("1", "t", listOf(Artist("2", "a")), Album("3", "al", emptyList()))),
+        ),
       )
     val exception = ResourceAccessException("timeout")
     coEvery { rest.doRequestSuspending(any(), any(), any<() -> Any>()) } throws
@@ -377,9 +377,9 @@ class SpotifySearchServiceTest {
               "good track",
               listOf(Artist("2", "good artist")),
               Album("3", "al", emptyList()),
-            )
-          )
-        )
+            ),
+          ),
+        ),
       )
     val exception =
       HttpServerErrorException.create(
@@ -729,11 +729,11 @@ class SpotifySearchServiceTest {
           while (service.metrics().combinedLookups == 0L) delay(1)
           releaseFailure.countDown()
           assertTrue(
-            runCatching { owner.await() }.exceptionOrNull() is HttpClientErrorException.BadRequest
+            runCatching { owner.await() }.exceptionOrNull() is HttpClientErrorException.BadRequest,
           )
           assertTrue(
             runCatching { follower.await() }.exceptionOrNull()
-              is HttpClientErrorException.BadRequest
+              is HttpClientErrorException.BadRequest,
           )
           assertEquals(listOf("1"), service.searchTrackIds(songs, "cid"))
         }
@@ -766,8 +766,8 @@ class SpotifySearchServiceTest {
             listOf(Artist("artist-$it", "artist-$it")),
             Album("album-$it", "album-$it", emptyList()),
           )
-        }
-      )
+        },
+      ),
     )
 
   private fun fixedClock(instant: String = "2026-04-08T10:00:00Z"): Clock {

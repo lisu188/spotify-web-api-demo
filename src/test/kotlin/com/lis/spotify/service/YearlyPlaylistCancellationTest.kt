@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
-import org.springframework.boot.web.client.RestTemplateBuilder
+import org.springframework.boot.restclient.RestTemplateBuilder
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
@@ -34,10 +34,12 @@ class YearlyPlaylistCancellationTest {
       val rest =
         SpotifyRestService(
           RestTemplateBuilder()
-            .additionalInterceptors({ request, body, execution ->
-              if (request.method != HttpMethod.GET) writes.incrementAndGet()
-              execution.execute(request, body)
-            }),
+            .additionalInterceptors(
+              { request, body, execution ->
+                if (request.method != HttpMethod.GET) writes.incrementAndGet()
+                execution.execute(request, body)
+              },
+            ),
           auth,
         )
       val server = MockRestServiceServer.createServer(rest.restTemplate)
@@ -48,7 +50,7 @@ class YearlyPlaylistCancellationTest {
           withSuccess(
             """{"items":[{"id":"playlist-2024","name":"LAST.FM 2024"}],"next":null}""",
             MediaType.APPLICATION_JSON,
-          )
+          ),
         )
       if (duringDeduplication) {
         server

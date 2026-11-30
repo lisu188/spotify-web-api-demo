@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import org.springframework.boot.web.client.RestTemplateBuilder
+import org.springframework.boot.restclient.RestTemplateBuilder
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.client.ClientHttpRequestInterceptor
@@ -111,8 +111,9 @@ class LastFmHistoryServiceTest {
     val executor = Executors.newFixedThreadPool(3)
     try {
       val yearOwner = executor.submit { service.yearlyArtistSummary("login", 2025) }
-      val monthOwner =
-        executor.submit { service.monthlyArtistSummary("login", YearMonth.of(2025, 1)) }
+      val monthOwner = executor.submit {
+        service.monthlyArtistSummary("login", YearMonth.of(2025, 1))
+      }
       assertTrue(ownersStarted.await(2, TimeUnit.SECONDS))
       paths.forEach { path ->
         executor
@@ -203,7 +204,7 @@ class LastFmHistoryServiceTest {
   private fun historyService(request: () -> MockClientHttpResponse): LastFmHistoryService =
     LastFmHistoryService(
       RestTemplateBuilder()
-        .additionalInterceptors(ClientHttpRequestInterceptor { _, _, _ -> request() })
+        .additionalInterceptors(ClientHttpRequestInterceptor { _, _, _ -> request() }),
     )
 
   private fun response(): MockClientHttpResponse =

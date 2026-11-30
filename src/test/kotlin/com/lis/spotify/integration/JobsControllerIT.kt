@@ -24,9 +24,10 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.resttestclient.TestRestTemplate
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT
-import org.springframework.boot.test.web.client.TestRestTemplate
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.context.annotation.Primary
@@ -37,6 +38,7 @@ import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 
 @SpringBootTest(webEnvironment = RANDOM_PORT)
+@AutoConfigureTestRestTemplate
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @Import(JobsControllerIT.Config::class)
 class JobsControllerIT
@@ -83,7 +85,7 @@ constructor(
     wireMockReset()
     spotifyAuthenticationService.clearCache()
     spotifyAuthenticationService.setAuthToken(
-      AuthToken("access", "Bearer", "scope", 3600, "refresh", TEST_SESSION_ID)
+      AuthToken("access", "Bearer", "scope", 3600, "refresh", TEST_SESSION_ID),
     )
     clearMocks(playlistService, privateMoodTaxonomyService, lastFmAuthenticationService)
     every { playlistService.updateYearlyPlaylists(any(), any(), any(), any()) } returns Unit
@@ -106,7 +108,7 @@ constructor(
           PrivateMoodPlaylistResult("Surge", "Private Mood - Surge", "surge-id", 8, 14),
           PrivateMoodPlaylistResult("Night Drift", "Private Mood - Night Drift", "night-id", 6, 9),
           PrivateMoodPlaylistResult("Frontier", "Private Mood - Frontier", "frontier-id", 15, 24),
-        )
+        ),
       )
     every { playlistService.updateTopPlaylists(any()) } returns emptyList()
     every { lastFmAuthenticationService.isAuthorized("login", "lastfm-token") } returns true
@@ -268,7 +270,7 @@ constructor(
               9,
             ),
             PrivateMoodPlaylistResult("Frontier", "Private Mood - Frontier", "frontier-id", 15, 24),
-          )
+          ),
         )
       return svc
     }

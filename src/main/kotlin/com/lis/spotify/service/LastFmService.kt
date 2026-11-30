@@ -29,7 +29,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
-import org.springframework.boot.web.client.RestTemplateBuilder
+import org.springframework.boot.restclient.RestTemplateBuilder
 import org.springframework.stereotype.Service
 import org.springframework.web.client.HttpStatusCodeException
 import org.springframework.web.client.ResourceAccessException
@@ -475,18 +475,17 @@ class LastFmService(
         else -> emptyList()
       }
 
-    val artists =
-      artistItems.mapNotNull { artist ->
-        val map = artist as? Map<*, *> ?: return@mapNotNull null
-        val name = map["name"] as? String ?: return@mapNotNull null
-        if (name.isBlank()) return@mapNotNull null
-        LastFmLibraryArtist(
-          name = name,
-          playcount = parseLongValue(map["playcount"]) ?: 0,
-          mbid = (map["mbid"] as? String)?.takeIf { it.isNotBlank() },
-          url = (map["url"] as? String)?.takeIf { it.isNotBlank() },
-        )
-      }
+    val artists = artistItems.mapNotNull { artist ->
+      val map = artist as? Map<*, *> ?: return@mapNotNull null
+      val name = map["name"] as? String ?: return@mapNotNull null
+      if (name.isBlank()) return@mapNotNull null
+      LastFmLibraryArtist(
+        name = name,
+        playcount = parseLongValue(map["playcount"]) ?: 0,
+        mbid = (map["mbid"] as? String)?.takeIf { it.isNotBlank() },
+        url = (map["url"] as? String)?.takeIf { it.isNotBlank() },
+      )
+    }
 
     val page = parseIntValue(attributes?.get("page")) ?: requestedPage
     return LastFmLibraryPage(
@@ -894,8 +893,8 @@ class LastFmService(
     entry: StoredLastFmRecentTracksPage,
   ): CachedLastFmRecentTracksPage? {
     return runCatching {
-        mapper.readValue(entry.payloadJson, CachedLastFmRecentTracksPage::class.java)
-      }
+      mapper.readValue(entry.payloadJson, CachedLastFmRecentTracksPage::class.java)
+    }
       .map { page ->
         val fallbackPlayedAtEpochSecond = entry.to.takeIf { it > 0 }
         if (fallbackPlayedAtEpochSecond == null) {
@@ -909,7 +908,7 @@ class LastFmService(
                 } else {
                   song.copy(playedAtEpochSecond = fallbackPlayedAtEpochSecond)
                 }
-              }
+              },
           )
         }
       }

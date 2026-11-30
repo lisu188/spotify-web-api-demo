@@ -31,7 +31,7 @@ class SpotifyTopPlaylistsController(
 ) {
   @PostMapping("/updateTopPlaylists")
   fun updateTopPlaylists(
-    @CookieValue("clientId", defaultValue = "") clientId: String
+    @CookieValue("clientId", defaultValue = "") clientId: String,
   ): List<String> {
     requireAuthorizedSession(clientId)
     logger.info("Updating top playlists for {}", clientId.asSafeClientIdForLogs())
