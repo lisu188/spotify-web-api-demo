@@ -172,17 +172,16 @@ class SpotifyAuthenticationController(
       "Authorize endpoint called. Current clientId from cookie: {}",
       clientId.asSafeClientIdForLogs(),
     )
-    val configured =
-      runCatching {
-          Spotify.CLIENT_ID.isNotBlank() &&
-            Spotify.CLIENT_SECRET.isNotBlank() &&
-            callbackUrl().isNotBlank()
-        }
-        .getOrDefault(false)
+    val configured = runCatching {
+      Spotify.CLIENT_ID.isNotBlank() &&
+        Spotify.CLIENT_SECRET.isNotBlank() &&
+        callbackUrl().isNotBlank()
+    }
+      .getOrDefault(false)
     if (!configured) return "redirect:/?auth=configuration"
     val state = createState()
     response.addCookie(
-      createCookie(SPOTIFY_AUTH_STATE_COOKIE, state, request, AUTH_STATE_COOKIE_MAX_AGE_SECONDS)
+      createCookie(SPOTIFY_AUTH_STATE_COOKIE, state, request, AUTH_STATE_COOKIE_MAX_AGE_SECONDS),
     )
     val builder =
       UriComponentsBuilder.fromHttpUrl(Spotify.AUTH_URL)
