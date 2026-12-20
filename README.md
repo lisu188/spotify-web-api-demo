@@ -10,11 +10,22 @@ job progress are shown in the studio.
 
 ## Running locally
 
-Start the service with:
+Use JDK 21 and set the Spotify and Last.fm credentials listed below. For a
+local run with temporary state, set `BASE_URL` to `http://127.0.0.1:8080`
+and run the following command. Sessions and jobs disappear on restart.
 
 ```shell
-./gradlew bootRun
+./gradlew bootRun --args='--app.state-store.mode=memory'
 ```
+
+Open [the studio](http://127.0.0.1:8080). For persistent state, see the
+[Firestore setup](#firestore) and omit the memory setting.
+
+Run the same formatting, test and coverage checks as CI with
+`./gradlew ktfmtCheck build`. On Windows use `.\gradlew.bat`. The build
+requires at least 90% line coverage. Update Kotlin in
+`gradle/libs.versions.toml` so the JVM and Spring plugins and the Kotlin
+libraries use the same release. Check formatting after any compiler upgrade.
 
 ## Running with Docker
 
@@ -29,6 +40,7 @@ Run the container (replace the environment variables as needed):
 ```shell
 docker run --rm -p 8080:8080 \
   -e BASE_URL="http://127.0.0.1:8080" \
+  -e APP_STATE_STORE_MODE=memory \
   -e SPOTIFY_CLIENT_ID="your-id" \
   -e SPOTIFY_CLIENT_SECRET="your-secret" \
   -e LASTFM_API_KEY="your-key" \
@@ -41,9 +53,6 @@ Verify the container is responding:
 ```shell
 curl http://127.0.0.1:8080
 ```
-
-This project targets Java 21 and uses the Gradle toolchain to provision it when
-needed.
 
 If Gradle fails to configure when running with newer Java versions, set
 `JAVA_HOME` to a Java 21 install or update `org.gradle.java.home` in
@@ -155,6 +164,8 @@ collections:
 - `spotifyAuthTokens/{clientId}`
 - `lastFmSessions/{login}`
 - `refreshState/topPlaylists`
+- `spotifySearchCache/{cacheKey}`
+- `lastFmRecentTracksCache/{cacheKey}` when persistent history caching is enabled
 
 Document expectations:
 
@@ -167,9 +178,15 @@ Document expectations:
 - `refreshState/topPlaylists` should store `clientId`, `lastStartedAt`,
   `lastCompletedAt`, `lastStatus`, `lastPlaylistIds`, and `updatedAt`
 
-Enable TTL on `jobs.expiresAt` in Google Cloud after deployment. Use `Instant`
-for persisted timestamps and let the app map them back to the existing HTTP
-response models.
+Configure Firestore TTL on the `expiresAt` field for the `jobs`,
+`spotifySearchCache` and `lastFmRecentTracksCache` collection groups in use.
+The application checks expiry on reads even before Firestore removes a document.
+
+`spotify.search.cache-ttl` and `lastfm.recent-tracks.cache-ttl` default to
+seven days (`PT168H`). Use `PT0S` to skip both memory and persistent cache reads
+and writes for that lookup. Previously stored documents keep their recorded
+expiration. Each instance caches up to 6,000 Spotify searches and 512 recent
+track pages. At capacity, entries can be evicted before they expire.
 
 For local development, either point the app at a Firestore emulator or use ADC
 against a project that has Firestore Native mode enabled. The emulator is
@@ -205,8 +222,16 @@ can also be supplied as uppercase underscore environment variables:
 - `spotify.top-playlists.refresh-interval-ms`
 - `spotify.top-playlists.refresh-trigger-token`
 
-These settings keep the configured refresh path working for both startup and
-scheduled refreshes while still allowing manual Cloud Scheduler execution.
+Automatic refresh is off by default. When `refresh-enabled` is true the
+application registers one background task at startup. The first run starts
+immediately by default. Set `refresh-on-startup` to false to wait one full
+interval. The delay between a run finishing and the next run starting defaults
+to six hours (`21600000` milliseconds) and must be positive.
+
+The authenticated HTTP trigger works independently of the automatic schedule.
+Only one refresh can run at a time per instance. The configured refresh token
+seeds a new instance. Subsequent runs on that instance keep any replacement
+token Spotify returns.
 
 ## Last.fm library export
 

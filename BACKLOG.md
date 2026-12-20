@@ -1,4 +1,18 @@
 # Improvement Backlog
+
+## Maintenance update - 2026-12-20
+
+- For **item 12**, the service limits the size of its lookup caches and memory-mode
+  cache stores. Spotify search and Last.fm recent tracks use the configured
+  lifetimes.
+- **Item 13** still requires deployment work. The README lists the Firestore
+  TTL policies for operators to enable.
+- **Item 14** now uses one background schedule for the first and subsequent
+  configured refreshes. Disabling startup refresh delays the first run.
+- **Item 32** covers the unused JPA plugin, which has been removed. The Kotlin
+  plugins and libraries share a version in the Gradle catalog. Tomcat already
+  allows 100 keep-alive requests.
+
 ## Completion pass - 2026-09-24
 
 The cloud completion change addresses items 1, 2, 4, 5, 6, 8, 18, 19, 20, and
