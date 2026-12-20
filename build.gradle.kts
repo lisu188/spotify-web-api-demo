@@ -24,7 +24,7 @@ java {
 repositories { mavenCentral() }
 
 dependencies {
-  implementation(platform("com.google.cloud:libraries-bom:26.95.0"))
+  implementation(platform("com.google.cloud:libraries-bom:26.96.0"))
   implementation("org.springframework.boot:spring-boot-starter-web")
   implementation("org.springframework.boot:spring-boot-starter-actuator")
   implementation("com.google.cloud:google-cloud-firestore")
