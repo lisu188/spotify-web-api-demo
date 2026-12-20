@@ -1,13 +1,11 @@
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
-val kotlinVersion = "2.4.21"
 val javaVersion = (project.findProperty("javaVersion") as String?)?.toInt() ?: 21
 
 plugins {
   id("org.springframework.boot") version "3.5.3"
-  id("org.jetbrains.kotlin.jvm") version "2.4.21"
-  id("org.jetbrains.kotlin.plugin.spring") version "2.4.21"
-  id("org.jetbrains.kotlin.plugin.jpa") version "2.4.21"
+  alias(libs.plugins.kotlin.jvm)
+  alias(libs.plugins.kotlin.spring)
   id("io.spring.dependency-management") version "1.1.7"
   // Apply the ktfmt plugin
   id("com.ncorti.ktfmt.gradle") version "0.28.0"
@@ -30,8 +28,8 @@ dependencies {
   implementation("org.springframework.boot:spring-boot-starter-web")
   implementation("org.springframework.boot:spring-boot-starter-actuator")
   implementation("com.google.cloud:google-cloud-firestore")
-  implementation("org.jetbrains.kotlin:kotlin-stdlib:$kotlinVersion")
-  implementation("org.jetbrains.kotlin:kotlin-reflect:$kotlinVersion")
+  implementation(libs.kotlin.stdlib)
+  implementation(libs.kotlin.reflect)
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
   implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
   implementation("org.jsoup:jsoup:1.24.1")
@@ -40,7 +38,7 @@ dependencies {
   implementation("org.springframework.retry:spring-retry")
 
   testImplementation("org.springframework.boot:spring-boot-starter-test")
-  testImplementation("org.jetbrains.kotlin:kotlin-test")
+  testImplementation(libs.kotlin.test)
   testImplementation("io.mockk:mockk:1.14.13")
   testImplementation("org.htmlunit:htmlunit")
   testImplementation(enforcedPlatform("org.junit:junit-bom:6.1.3"))
@@ -62,6 +60,7 @@ tasks.withType<KotlinCompile> {
 tasks.withType<Test> {
   useJUnitPlatform()
   systemProperty("app.state-store.mode", "memory")
+  systemProperty("spotify.top-playlists.refresh-enabled", "false")
   systemProperty("BASE_URL", "http://localhost")
   systemProperty("SPOTIFY_CLIENT_ID", "id")
   systemProperty("SPOTIFY_CLIENT_SECRET", "secret")
