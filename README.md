@@ -424,6 +424,9 @@ After the yearly updates, the job reads up to seven pages of 50 tracks from
 [Last.fm's overall chart](https://www.last.fm/api/show/user.getTopTracks)
 for the all-time playlist. The job validates the pages before updating that
 playlist. An incomplete chart leaves the previous all-time playlist intact.
+If a Spotify search still fails after retries, matching stops before writing
+the affected playlist. A successful search with no matching track simply
+skips that track. Playlists completed earlier in the job remain updated.
 
 The spotify.search.max-parallelism setting (environment variable
 SPOTIFY_SEARCH_MAX_PARALLELISM) defaults to **8**. It limits upstream search

@@ -147,12 +147,20 @@ class SpotifySearchService(
   }
 
   fun doSearch(values: List<Song>, clientId: String, progress: () -> Unit = {}): List<String> =
-    runBlocking(Dispatchers.IO) { searchTrackIds(values, clientId, progress) }
+    runBlocking(Dispatchers.IO) { matchTrackIds(values, clientId, progress, allowPartial = true) }
 
+  /** A failed lookup must not remove songs from a playlist that is being refreshed. */
   internal suspend fun searchTrackIds(
     values: List<Song>,
     clientId: String,
     progress: () -> Unit = {},
+  ): List<String> = matchTrackIds(values, clientId, progress, allowPartial = false)
+
+  private suspend fun matchTrackIds(
+    values: List<Song>,
+    clientId: String,
+    progress: () -> Unit,
+    allowPartial: Boolean,
   ): List<String> {
     val startedAt = System.nanoTime()
     return try {
@@ -168,6 +176,10 @@ class SpotifySearchService(
                 val song = values[index]
                 val result = search(song, clientId)
                 currentCoroutineContext().ensureActive()
+                // An empty successful search is a real miss. Null means the retries ran out.
+                check(allowPartial || result != null) {
+                  "Spotify track lookup failed after retries"
+                }
                 results[index] = selectClosestTrackId(song, result)
                 progress()
               }
@@ -298,7 +310,7 @@ class SpotifySearchService(
         }
         if (statusCode >= 500) {
           logger.warn(
-            "Spotify search failed with status {} after {}/{} attempts for cache key {}, skipping track",
+            "Spotify search failed with status {} after {}/{} attempts for cache key {}",
             statusCode,
             attempt,
             SPOTIFY_SEARCH_ATTEMPTS,
@@ -322,7 +334,7 @@ class SpotifySearchService(
           continue
         }
         logger.warn(
-          "Spotify search network error after {}/{} attempts for cache key {}, skipping track",
+          "Spotify search network error after {}/{} attempts for cache key {}",
           attempt,
           SPOTIFY_SEARCH_ATTEMPTS,
           cacheKey,

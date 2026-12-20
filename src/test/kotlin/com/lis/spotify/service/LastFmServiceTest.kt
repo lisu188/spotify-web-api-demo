@@ -542,8 +542,8 @@ class LastFmServiceTest {
         mapOf(
           "toptracks" to
             mapOf(
-              "track" to if (page == 1) listOf(first) else listOf(first, second),
-              "@attr" to mapOf("page" to page, "totalPages" to "2"),
+              "track" to if (page == 1) List(50) { first } else listOf(first, second),
+              "@attr" to mapOf("page" to page, "totalPages" to "2", "total" to "52"),
             ),
         )
       }
@@ -580,13 +580,19 @@ class LastFmServiceTest {
         mapOf(
           "toptracks" to
             mapOf(
-              "track" to mapOf("name" to "Track ${calls.size}", "artist" to mapOf("name" to "A")),
-              "@attr" to mapOf("totalPages" to 999),
+              "track" to
+                List(50) { index ->
+                  mapOf(
+                    "name" to "Track ${(calls.size - 1) * 50 + index + 1}",
+                    "artist" to mapOf("name" to "A"),
+                  )
+                },
+              "@attr" to mapOf("page" to calls.size, "totalPages" to 999),
             ),
         )
       }
     val songs = kotlinx.coroutines.runBlocking { service.globalChartlist("listener") }
-    assertEquals((1..7).map { "Track $it" }, songs.map { it.title })
+    assertEquals((1..350).map { "Track $it" }, songs.map { it.title })
     assertEquals(7, calls.size)
     assertTrue(calls.none { it.query.contains("sk=") })
   }
@@ -602,15 +608,15 @@ class LastFmServiceTest {
       mapOf(
         "toptracks" to
           mapOf(
-            "track" to listOf(mapOf("name" to "One", "artist" to mapOf("name" to "A"))),
-            "@attr" to mapOf("totalPages" to "2"),
+            "track" to List(50) { mapOf("name" to "One", "artist" to mapOf("name" to "A")) },
+            "@attr" to mapOf("page" to 1, "totalPages" to "2"),
           ),
       ) andThen
       mapOf(
         "toptracks" to
           mapOf(
             "track" to listOf(mapOf("name" to "Missing artist")),
-            "@attr" to mapOf("totalPages" to "2"),
+            "@attr" to mapOf("page" to 2, "totalPages" to "2"),
           ),
       )
     assertEquals(
@@ -620,6 +626,30 @@ class LastFmServiceTest {
         }
         .code,
     )
+  }
+
+  @Test
+  fun globalChartlistRejectsTruncatedPagesBeforeReturningAnyMatches() {
+    val rest = mockk<RestTemplate>()
+    val service = service().also { it.rest = rest }
+    val row = mapOf("name" to "One", "artist" to mapOf("name" to "A"))
+    val attributes =
+      listOf(
+        mapOf("page" to 1, "totalPages" to 2, "total" to 51),
+        mapOf("page" to 1, "totalPages" to 1, "total" to 2),
+        mapOf("page" to 1, "totalPages" to 0),
+        mapOf("page" to 2, "totalPages" to 1),
+      )
+    for (attrs in attributes) {
+      every { rest.getForObject(any<URI>(), Map::class.java) } returns
+        mapOf("toptracks" to mapOf("track" to row, "@attr" to attrs))
+      val failure =
+        assertThrows(LastFmException::class.java) {
+          kotlinx.coroutines.runBlocking { service.globalChartlist("listener") }
+        }
+      assertEquals(502, failure.code)
+    }
+    verify(exactly = attributes.size) { rest.getForObject(any<URI>(), Map::class.java) }
   }
 
   @Test
