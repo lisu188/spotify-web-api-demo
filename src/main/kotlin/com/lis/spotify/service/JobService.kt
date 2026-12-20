@@ -63,9 +63,8 @@ class JobService(
     mostPlayed: Boolean = false,
   ): String {
     logger.info(
-      "Scheduling yearly playlist update for clientId={} lastFmLogin={}",
+      "Scheduling yearly playlist update for clientId={}",
       clientId.asSafeClientIdForLogs(),
-      lastFmLogin,
     )
     return scheduleJob(
       clientId = clientId,
@@ -103,9 +102,8 @@ class JobService(
     lastFmSessionKey: String? = null,
   ): String {
     logger.info(
-      "Scheduling forgotten obsessions playlist update for clientId={} lastFmLogin={}",
+      "Scheduling forgotten obsessions playlist update for clientId={}",
       clientId.asSafeClientIdForLogs(),
-      lastFmLogin,
     )
     return scheduleJob(
       clientId = clientId,
@@ -141,9 +139,8 @@ class JobService(
     lastFmSessionKey: String? = null,
   ): String {
     logger.info(
-      "Scheduling private mood taxonomy playlist update for clientId={} lastFmLogin={} playlistSize={}",
+      "Scheduling private mood taxonomy playlist update for clientId={} playlistSize={}",
       clientId.asSafeClientIdForLogs(),
-      lastFmLogin,
       playlistSize,
     )
     return scheduleJob(

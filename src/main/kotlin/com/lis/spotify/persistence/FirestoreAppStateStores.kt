@@ -103,7 +103,7 @@ class FirestoreLastFmSessionStore(firestore: Firestore) :
 
   override fun save(session: StoredLastFmSession): StoredLastFmSession {
     saveDocument(LAST_FM_SESSIONS_COLLECTION, session.login, session.toFirestoreMap())
-    logger.debug("Saved Firestore Last.fm session {}", session.login)
+    logger.debug("Saved Firestore Last.fm session")
     return session
   }
 

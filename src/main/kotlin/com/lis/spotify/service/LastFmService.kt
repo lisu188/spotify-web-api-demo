@@ -117,7 +117,7 @@ class LastFmService(
         ),
         sessionKey,
       )
-    val recentTracksPage = fetchRecentTracksPage(uri, "recent tracks for user $user", page)
+    val recentTracksPage = fetchRecentTracksPage(uri, "recent tracks", page)
     saveRecentTracksPage(
       cacheKey = cacheKey,
       user = user,
@@ -165,9 +165,8 @@ class LastFmService(
         if (shouldRetry(err, ex.statusCode.value(), attempt)) {
           val delayMs = retryDelayMs(attempt)
           logger.warn(
-            "Last.fm transient error {} {} on attempt {}/{} for {}, retrying in {}ms",
+            "Last.fm transient error {} on attempt {}/{} for {}, retrying in {}ms",
             err.code,
-            err.message,
             attempt,
             LASTFM_FETCH_ATTEMPTS,
             context,
@@ -177,7 +176,7 @@ class LastFmService(
           attempt++
           continue
         }
-        logger.error("Last.fm error during {}: {} {}", context, err.code, err.message)
+        logger.error("Last.fm error during {} (code {})", context, err.code)
         throw err
       } catch (ex: ResourceAccessException) {
         if (attempt < LASTFM_FETCH_ATTEMPTS) {
@@ -188,32 +187,31 @@ class LastFmService(
             LASTFM_FETCH_ATTEMPTS,
             context,
             delayMs,
-            ex,
           )
           sleeper.sleep(delayMs)
           attempt++
           continue
         }
-        logger.error("Last.fm network error during {}", context, ex)
-        throw LastFmException(503, ex.message ?: "I/O error")
+        logger.error("Last.fm network error during {} ({})", context, ex.javaClass.simpleName)
+        throw LastFmException(503, "Last.fm network request failed")
       }
     }
   }
 
   private fun parseError(ex: HttpStatusCodeException): LastFmException {
-    return try {
-      val body = mapper.readValue(ex.responseBodyAsString, Map::class.java) as Map<*, *>
-      val code = (body["error"] as? Int) ?: ex.statusCode.value()
-      val msg = body["message"] as? String ?: ex.message
-      LastFmException(code, msg ?: "error")
-    } catch (_: Exception) {
-      LastFmException(ex.statusCode.value(), ex.message ?: "error")
-    }
+    // Upstream messages and HTTP exception text can include a login or the request URI.
+    val code =
+      try {
+        val body = mapper.readValue(ex.responseBodyAsString, Map::class.java) as Map<*, *>
+        (body["error"] as? Int) ?: ex.statusCode.value()
+      } catch (_: Exception) {
+        ex.statusCode.value()
+      }
+    return LastFmException(code, "Last.fm request failed (code $code)")
   }
 
   fun userExists(lastFmLogin: String): Boolean {
-    logger.info("Checking Last.fm user {}", lastFmLogin)
-    logger.debug("userExists {}", lastFmLogin)
+    logger.debug("Checking Last.fm profile")
     if (lastFmLogin.isBlank()) throw LastFmException(400, "user is required")
     val uri = buildUri("user.getInfo", mapOf("user" to lastFmLogin), null)
     return try {
@@ -222,15 +220,15 @@ class LastFmService(
     } catch (ex: HttpStatusCodeException) {
       val err = parseError(ex)
       return if (err.code == 6) {
-        logger.info("User {} not found", lastFmLogin)
+        logger.debug("Last.fm profile not found")
         false
       } else {
-        logger.error("Last.fm error {} {}", err.code, err.message)
+        logger.error("Last.fm profile lookup failed with code {}", err.code)
         throw err
       }
     } catch (ex: ResourceAccessException) {
-      logger.error("Last.fm network error", ex)
-      throw LastFmException(503, ex.message ?: "I/O error")
+      logger.error("Last.fm profile request failed ({})", ex.javaClass.simpleName)
+      throw LastFmException(503, "Last.fm network request failed")
     }
   }
 
@@ -242,8 +240,7 @@ class LastFmService(
     startPage: Int = 1,
     sessionKey: String? = null,
   ): List<Song> {
-    logger.info("Fetching yearly chartlist for user {} year {}", lastFmLogin, year)
-    logger.debug("yearlyChartlist {} {} {}", spotifyClientId, year, lastFmLogin)
+    logger.info("Fetching Last.fm chart for year {}", year)
     if (lastFmLogin.isBlank()) throw LastFmException(400, "user is required")
     val from = LocalDate.of(year, 1, 1).atStartOfDay().toEpochSecond(ZoneOffset.UTC)
     val to = LocalDate.of(year, 12, 31).atTime(23, 59, 59).toEpochSecond(ZoneOffset.UTC)
@@ -280,8 +277,7 @@ class LastFmService(
             }
           }
           logger.debug(
-            "yearlyChartlist {} {} completed batch {}/{} ({} pages fetched, {} songs accumulated)",
-            lastFmLogin,
+            "yearlyChartlist {} completed batch {}/{} ({} pages fetched, {} songs accumulated)",
             year,
             index + 1,
             pageBatches.size,
@@ -295,8 +291,7 @@ class LastFmService(
       }
 
       logger.debug(
-        "yearlyChartlist {} {} fetched {} pages and returned {} songs",
-        lastFmLogin,
+        "yearlyChartlist {} fetched {} pages and returned {} songs",
         year,
         fetchedPages,
         songs.size,

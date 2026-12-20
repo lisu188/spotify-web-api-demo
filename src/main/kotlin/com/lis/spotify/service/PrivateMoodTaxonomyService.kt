@@ -86,9 +86,8 @@ class PrivateMoodTaxonomyService(
     requirePrivateMoodScopes(clientId)
 
     logger.debug(
-      "updatePrivateMoodTaxonomyPlaylists {} {} {}",
+      "updatePrivateMoodTaxonomyPlaylists {} playlistSize={}",
       clientId.asSafeClientIdForLogs(),
-      normalizedLastFmLogin,
       normalizedPlaylistSize,
     )
     logger.info("updatePrivateMoodTaxonomyPlaylists: {}", clientId.asSafeClientIdForLogs())
