@@ -245,11 +245,6 @@ class SpotifyTopPlaylistsService(
     val normalizedLastFmLogin = lastFmLogin.trim()
     require(normalizedLastFmLogin.isNotBlank()) { "lastFmLogin must not be blank" }
 
-    logger.debug(
-      "updateForgottenObsessionsPlaylist {} {}",
-      clientId.asSafeClientIdForLogs(),
-      normalizedLastFmLogin,
-    )
     logger.info("updateForgottenObsessionsPlaylist: {}", clientId.asSafeClientIdForLogs())
 
     val years = (firstSupportedYear..getYear()).toList().sortedDescending()

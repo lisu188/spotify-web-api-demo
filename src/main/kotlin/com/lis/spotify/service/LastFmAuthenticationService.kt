@@ -43,7 +43,7 @@ class LastFmAuthenticationService(
     lastFmSessionStore.save(
       StoredLastFmSession(login = login, sessionKey = sessionKey, updatedAt = now),
     )
-    logger.info("Stored session for {}", login)
+    logger.info("Stored Last.fm session")
   }
 
   fun getSessionKey(login: String): String? {
@@ -142,11 +142,10 @@ class LastFmAuthenticationService(
       val key = session?.get("key") as? String
       if (!name.isNullOrEmpty() && !key.isNullOrEmpty()) {
         setSession(name, key)
-        logger.info("Retrieved session for {}", name)
       }
       body
     } catch (ex: Exception) {
-      logger.error("Error getting Last.fm session", ex)
+      logger.error("Last.fm session request failed ({})", ex.javaClass.simpleName)
       null
     }
   }

@@ -1,5 +1,9 @@
 package com.lis.spotify.service
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.lis.spotify.config.ExceptionLoggingAdvice
 import com.lis.spotify.controller.LastFmController
 import com.lis.spotify.domain.Song
@@ -27,6 +31,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.slf4j.LoggerFactory
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
@@ -51,6 +56,53 @@ class LastFmServiceTest {
     val songs = service.yearlyChartlist("cid", 2020, "login")
 
     assertEquals(listOf(Song("A", "T")), songs)
+  }
+
+  @Test
+  fun profileAndChartLogsOmitAccountDetailsEvenWhenRequestsFail() {
+    val logger = LoggerFactory.getLogger(LastFmService::class.java) as Logger
+    val originalLevel = logger.level
+    val events = ListAppender<ILoggingEvent>().apply { start() }
+    val rest = mockk<RestTemplate>()
+    val service =
+      service().also {
+        it.rest = rest
+        it.sleeper = LastFmSleeper {}
+      }
+    val client = "session_test_only"
+    val login = "profile_test_only"
+    val detail = "upstream_test_only"
+    val response =
+      HttpClientErrorException.create(
+        HttpStatus.BAD_REQUEST,
+        "Bad request",
+        HttpHeaders(),
+        """{"error":10,"message":"$detail $login"}""".toByteArray(),
+        null,
+      )
+    every { rest.getForObject(any<URI>(), Map::class.java) } throws response
+    every { rest.getForObject(any<URI>(), String::class.java) } throws
+      ResourceAccessException("$detail $login") andThen
+      recentTracksPayload(1, Song("A", "B"))
+
+    logger.addAppender(events)
+    logger.level = Level.DEBUG
+    try {
+      val error = assertThrows(LastFmException::class.java) { service.userExists(login) }
+      assertEquals(10, error.code)
+      assertTrue(!error.message.contains(detail) && !error.message.contains(login))
+      assertEquals(listOf(Song("A", "B")), service.yearlyChartlist(client, 2024, login))
+      assertTrue(events.list.any { it.level == Level.WARN })
+      assertTrue(events.list.any { it.level == Level.DEBUG })
+      for (event in events.list) {
+        assertTrue(listOf(client, login, detail).none { it in event.formattedMessage })
+        assertEquals(null, event.throwableProxy)
+      }
+    } finally {
+      logger.detachAppender(events)
+      logger.level = originalLevel
+      events.stop()
+    }
   }
 
   @Test

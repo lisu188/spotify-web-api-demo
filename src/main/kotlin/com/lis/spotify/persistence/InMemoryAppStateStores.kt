@@ -71,7 +71,7 @@ class InMemoryLastFmSessionStore : LastFmSessionStore {
 
   override fun save(session: StoredLastFmSession): StoredLastFmSession {
     sessions[session.login] = session
-    logger.debug("Saved in-memory Last.fm session {}", session.login)
+    logger.debug("Saved in-memory Last.fm session")
     return session
   }
 

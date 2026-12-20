@@ -9,6 +9,9 @@
   TTL policies for operators to enable.
 - **Item 14** now uses one background schedule for the first and subsequent
   configured refreshes. Disabling startup refresh delays the first run.
+- **Item 22** removes Last.fm usernames from application log messages. The
+  yearly chart logs also omit Spotify session identifiers. Last.fm retries
+  report the operation and error code without logging upstream error text.
 - **Item 32** covers the unused JPA plugin, which has been removed. The Kotlin
   plugins and libraries share a version in the Gradle catalog. Tomcat already
   allows 100 keep-alive requests.
