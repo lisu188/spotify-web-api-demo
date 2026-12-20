@@ -310,6 +310,7 @@ class LastFmService(
     val login = lastFmLogin.trim()
     if (login.isEmpty()) throw LastFmException(400, "user is required")
     val songs = mutableListOf<Song>()
+    var expectedPages: Int? = null
     for (page in 1..GLOBAL_CHART_MAX_PAGES) {
       currentCoroutineContext().ensureActive()
       val uri =
@@ -326,14 +327,29 @@ class LastFmService(
       val payload = fetchPayload(uri, "all-time top tracks")
       currentCoroutineContext().ensureActive()
       val chart = payload["toptracks"] as? Map<*, *> ?: invalidChart()
-      val attributes = chart["@attr"] as? Map<*, *>
-      val totalPages = parseIntValue(attributes?.get("totalPages")) ?: invalidChart()
-      val reportedPage = parseIntValue(attributes?.get("page"))
-      if (totalPages < 0 || (reportedPage != null && reportedPage != page)) invalidChart()
-      val rows = chartRows(chart, allowEmpty = totalPages == 0)
-      // A partial chart must never replace a complete playlist.
-      if (rows.size > GLOBAL_CHART_PAGE_SIZE || (rows.isEmpty() && (page > 1 || totalPages > 1))) {
+      val attributes = chart["@attr"] as? Map<*, *> ?: invalidChart()
+      val totalPages = attributes["totalPages"]?.toString()?.toIntOrNull() ?: invalidChart()
+      if (totalPages < 0 || (expectedPages != null && totalPages != expectedPages)) invalidChart()
+      expectedPages = totalPages
+      if (
+        ("page" in attributes || totalPages > 1) &&
+          attributes["page"]?.toString()?.toIntOrNull() != page
+      )
         invalidChart()
+      val rows = chartRows(chart, allowEmpty = totalPages == 0)
+      // A truncated page would turn previously matched favorites into deletions.
+      if (
+        rows.size > GLOBAL_CHART_PAGE_SIZE ||
+          (page < totalPages && rows.size != GLOBAL_CHART_PAGE_SIZE) ||
+          (totalPages == 0 && rows.isNotEmpty()) ||
+          (page > 1 && rows.isEmpty())
+      )
+        invalidChart()
+      if ("total" in attributes) {
+        val total = attributes["total"]?.toString()?.toLongOrNull() ?: invalidChart()
+        val received = songs.size.toLong() + rows.size
+        if (page < totalPages && total <= received) invalidChart()
+        if (page >= totalPages && total != received) invalidChart()
       }
       songs += rows.map(::chartSong)
       if (page >= totalPages) break
