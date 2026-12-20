@@ -176,7 +176,7 @@ class SpotifyAuthenticationService(
         add("grant_type", "refresh_token")
         add("refresh_token", refreshTokenValue)
       }
-    val tokenUrl = UriComponentsBuilder.fromHttpUrl(Spotify.TOKEN_URL).build().toUri()
+    val tokenUrl = UriComponentsBuilder.fromUriString(Spotify.TOKEN_URL).build().toUri()
     val entity = HttpEntity(body, headers)
 
     return try {

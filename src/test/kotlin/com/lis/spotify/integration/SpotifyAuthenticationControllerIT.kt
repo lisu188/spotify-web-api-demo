@@ -14,6 +14,7 @@ import com.github.tomakehurst.wiremock.core.WireMockConfiguration
 import com.lis.spotify.persistence.InMemorySpotifyTokenStore
 import com.lis.spotify.persistence.SpotifyTokenStore
 import com.lis.spotify.service.SpotifyAuthenticationService
+import java.net.HttpCookie
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertAll
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -171,7 +172,13 @@ constructor(
         assertTrue(spotifyAuthenticationService.isAuthorizedSession(sessionId))
       },
       { assertNull(spotifyAuthenticationService.getAuthToken("cid")) },
-      { assertTrue(cookies.any { it.contains("spotifyAuthState=") && it.contains("Max-Age=0") }) },
+      {
+        val clearedState =
+          cookies.flatMap(HttpCookie::parse).single { it.name == "spotifyAuthState" }
+        assertEquals(0L, clearedState.maxAge)
+        assertEquals("/", clearedState.path)
+        assertTrue(clearedState.isHttpOnly)
+      },
     )
   }
 

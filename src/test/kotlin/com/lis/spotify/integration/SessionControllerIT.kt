@@ -3,6 +3,7 @@ package com.lis.spotify.integration
 import com.lis.spotify.domain.AuthToken
 import com.lis.spotify.persistence.SpotifyTokenStore
 import com.lis.spotify.service.SpotifyAuthenticationService
+import java.net.HttpCookie
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -70,12 +71,16 @@ constructor(
     headers.remove("Origin")
     val logout = rest.postForEntity("/api/logout", HttpEntity<String>(headers), String::class.java)
     assertEquals(HttpStatus.NO_CONTENT, logout.statusCode)
+    val clearedCookies = logout.headers[HttpHeaders.SET_COOKIE].orEmpty().flatMap(HttpCookie::parse)
     assertEquals(
-      5,
-      logout.headers[HttpHeaders.SET_COOKIE].orEmpty().count {
-        it.contains("Max-Age=0") && it.contains("HttpOnly")
-      },
+      setOf("clientId", "lastFmLogin", "lastFmToken", "spotifyAuthState", "lastFmAuthState"),
+      clearedCookies.map { it.name }.toSet(),
     )
+    clearedCookies.forEach { cookie ->
+      assertEquals(0L, cookie.maxAge)
+      assertEquals("/", cookie.path)
+      assertTrue(cookie.isHttpOnly)
+    }
     assertNull(store.findByClientId(sessionId))
     assertFalse(spotify.isAuthorizedSession(sessionId))
     spotify.clearCache()

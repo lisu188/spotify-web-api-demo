@@ -14,7 +14,6 @@ package com.lis.spotify.service
 
 import com.lis.spotify.logging.asSafeClientIdForLogs
 import jakarta.annotation.PreDestroy
-import java.time.Duration
 import java.util.concurrent.atomic.AtomicLong
 import java.util.function.Supplier
 import kotlinx.coroutines.Dispatchers
@@ -22,8 +21,10 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Semaphore
+import org.apache.hc.client5.http.config.ConnectionConfig
 import org.apache.hc.client5.http.impl.classic.HttpClients
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder
+import org.apache.hc.core5.util.Timeout
 import org.slf4j.LoggerFactory
 import org.springframework.boot.restclient.RestTemplateBuilder
 import org.springframework.http.HttpEntity
@@ -45,17 +46,23 @@ class SpotifyRestService(
 ) {
   internal val connectionManager =
     PoolingHttpClientConnectionManagerBuilder.create()
+      .setDefaultConnectionConfig(
+        ConnectionConfig.custom()
+          .setConnectTimeout(Timeout.of(DEFAULT_HTTP_CONNECT_TIMEOUT))
+          .setSocketTimeout(Timeout.of(DEFAULT_HTTP_READ_TIMEOUT))
+          .build(),
+      )
       .setMaxConnTotal(16)
       .setMaxConnPerRoute(16)
       .build()
   private val httpClient = HttpClients.custom().setConnectionManager(connectionManager).build()
   internal val requestFactory =
     HttpComponentsClientHttpRequestFactory(httpClient).apply {
-      setConnectionRequestTimeout(Duration.ofSeconds(5))
+      setConnectionRequestTimeout(DEFAULT_HTTP_CONNECT_TIMEOUT)
+      setReadTimeout(DEFAULT_HTTP_READ_TIMEOUT)
     }
   val restTemplate: RestTemplate =
     restTemplateBuilder
-      .withDefaultTimeouts()
       .requestFactory(Supplier<ClientHttpRequestFactory> { requestFactory })
       .build()
   internal var cooldown = SpotifyRateLimitCoordinator(sleeper)

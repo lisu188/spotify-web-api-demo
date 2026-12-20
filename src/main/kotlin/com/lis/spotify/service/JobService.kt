@@ -10,7 +10,6 @@ import java.nio.charset.StandardCharsets
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
-import java.util.Date
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -284,7 +283,7 @@ class JobService(
             releaseReservedSlot()
           }
         },
-        Date.from(createdAt),
+        createdAt,
       )
     } catch (e: Exception) {
       if (queuedStatusSaved) {

@@ -180,6 +180,26 @@ class SpotifyAuthenticationControllerTest {
   }
 
   @Test
+  fun emptyTokenResponseDoesNotCreateASession() {
+    val request = org.springframework.mock.web.MockHttpServletRequest()
+    request.setCookies(Cookie("spotifyAuthState", "expected"))
+    val response = org.springframework.mock.web.MockHttpServletResponse()
+    every { builder.basicAuthentication(any(), any()) } returns builder
+    every { builder.build() } returns restTemplate
+    every {
+      restTemplate.postForObject<AuthToken>(Spotify.TOKEN_URL, any(), AuthToken::class.java)
+    } returns null
+
+    val result = controller.callback(request, "code", "expected", response)
+
+    assertEquals("redirect:/?auth=failed", result)
+    assertEquals(0, response.getCookie("spotifyAuthState")?.maxAge)
+    assertNull(response.getCookie("clientId"))
+    verify(exactly = 0) { spotifyService.createSessionId() }
+    verify(exactly = 0) { spotifyService.setAuthToken(any()) }
+  }
+
+  @Test
   fun callbackRejectsInvalidState() {
     val request = mockk<HttpServletRequest>()
     every { request.getHeader(any()) } returns null

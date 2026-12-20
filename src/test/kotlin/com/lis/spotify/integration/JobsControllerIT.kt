@@ -18,7 +18,6 @@ import io.mockk.every
 import io.mockk.mockk
 import java.time.Duration
 import java.time.Instant
-import java.util.Date
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
@@ -285,7 +284,7 @@ constructor(
     @Primary
     fun immediateTaskScheduler(): TaskScheduler {
       val scheduler = mockk<TaskScheduler>()
-      every { scheduler.schedule(any<Runnable>(), any<Date>()) } answers
+      every { scheduler.schedule(any<Runnable>(), any<Instant>()) } answers
         {
           firstArg<Runnable>().run()
           mockk(relaxed = true)

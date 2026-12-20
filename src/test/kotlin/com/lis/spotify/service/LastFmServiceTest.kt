@@ -1,6 +1,5 @@
 package com.lis.spotify.service
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.lis.spotify.config.ExceptionLoggingAdvice
 import com.lis.spotify.controller.LastFmController
 import com.lis.spotify.domain.Song
@@ -39,6 +38,7 @@ import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.HttpServerErrorException
 import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.client.RestTemplate
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 class LastFmServiceTest {
   @Test
