@@ -269,6 +269,9 @@ form label, .profile-field label { display: block; font-size: 12px; margin-botto
 .tool-number { font-size: 8px; color: var(--green); letter-spacing: 1px; }
 .lastfm-tool h4 { margin-top: 12px; font-size: 17px; }
 .lastfm-tool p { color: var(--muted); font-size: 12px; margin: 9px 0 20px; flex-grow: 1; }
+.yearly-choice { width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; color: var(--muted); font-size: 11px; }
+.yearly-choice select { max-width: 100%; padding: 8px 10px; outline-offset: 3px; border: 1px solid #4a5740; border-radius: 7px; color: var(--text); background: #12150f; font: inherit; }
+.yearly-choice select:disabled { opacity: .6; }
 .lastfm-tool .button { width: 100%; justify-content: space-between; padding-left: 14px; padding-right: 14px; }
 .lastfm-tool small { color: var(--muted); font-size: 10px; margin-top: 10px; }
 .results-grid:empty { display: none; }

@@ -88,7 +88,7 @@ constructor(
       AuthToken("access", "Bearer", "scope", 3600, "refresh", TEST_SESSION_ID),
     )
     clearMocks(playlistService, privateMoodTaxonomyService, lastFmAuthenticationService)
-    every { playlistService.updateYearlyPlaylists(any(), any(), any(), any()) } returns
+    every { playlistService.updateYearlyPlaylists(any(), any(), any(), any(), any()) } returns
       listOf(Playlist("alltime", "LAST.FM"), Playlist("year", "LAST.FM 2024"))
     every { playlistService.updateForgottenObsessionsPlaylist(any(), any(), any(), any()) } returns
       ForgottenObsessionsPlaylistResult("playlist-1", 12, 12, 18)
@@ -145,8 +145,25 @@ constructor(
   }
 
   @Test
+  fun mostPlayedBuildUsesTheSameAuthorizedAccountAndBackgroundJob() {
+    val headers =
+      HttpHeaders().apply {
+        set("X-Requested-With", "XMLHttpRequest")
+        add(HttpHeaders.COOKIE, "clientId=$TEST_SESSION_ID; lastFmToken=lastfm-token")
+      }
+    val req = HttpEntity(mapOf("lastFmLogin" to "login", "mostPlayed" to true), headers)
+    val response = rest.postForEntity("/jobs", req, Map::class.java)
+    assertEquals(HttpStatus.ACCEPTED, response.statusCode)
+    val status = getJobStatus(response.body?.get("jobId") as String)
+    assertEquals("COMPLETED", status.body?.get("state"))
+    io.mockk.verify(exactly = 1) {
+      playlistService.updateYearlyPlaylists(TEST_SESSION_ID, "login", "lastfm-token", true, any())
+    }
+  }
+
+  @Test
   fun jobAuthFailurePreservesLastFmRedirect() {
-    every { playlistService.updateYearlyPlaylists(any(), any(), any(), any()) } throws
+    every { playlistService.updateYearlyPlaylists(any(), any(), any(), any(), any()) } throws
       AuthenticationRequiredException("LASTFM")
     val headers = HttpHeaders().apply { set("X-Requested-With", "XMLHttpRequest") }
     headers.add(HttpHeaders.COOKIE, "clientId=$TEST_SESSION_ID; lastFmToken=lastfm-token")
@@ -247,7 +264,7 @@ constructor(
     @Primary
     fun playlistService(taskScheduler: TaskScheduler): SpotifyTopPlaylistsService {
       val svc = mockk<SpotifyTopPlaylistsService>(relaxed = true)
-      every { svc.updateYearlyPlaylists(any(), any(), any(), any()) } returns emptyList()
+      every { svc.updateYearlyPlaylists(any(), any(), any(), any(), any()) } returns emptyList()
       every { svc.updateForgottenObsessionsPlaylist(any(), any(), any(), any()) } returns
         ForgottenObsessionsPlaylistResult("playlist-1", 12, 12, 18)
       every { svc.updateTopPlaylists(any()) } returns emptyList()

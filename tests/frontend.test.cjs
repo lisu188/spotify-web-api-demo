@@ -260,6 +260,37 @@ test('Enter starts a single verified yearly build and shows named all-time and y
   assert.equal(starts, 1);
 });
 
+test('Most played survives a return to the studio and only changes the yearly request', async t => {
+  const page = await createPage(t);
+  const started = [];
+  for (const endpoint of ['/jobs', '/jobs/forgotten-obsessions']) {
+    await page.route('**' + endpoint, route => {
+      assertPost(route);
+      started.push([endpoint, route.request().postDataJSON()]);
+      return route.fulfill({ status: 202, json: { jobId: 'selection' } });
+    });
+  }
+  await page.route('**/jobs/selection', route => route.fulfill({ json: {
+    state: 'COMPLETED', progressPercent: 100, message: 'No matches', playlistIds: []
+  } }));
+  await ready(page);
+  assert.equal(await page.locator('#yearlySelection').inputValue(), 'recent');
+  await page.locator('#yearlySelection').selectOption('mostPlayed');
+  await page.reload();
+  await enabled(page, 'yearlySelection');
+  assert.equal(await page.locator('#yearlySelection').inputValue(), 'mostPlayed');
+  await validUsername(page);
+  await page.locator('#lastfm').click();
+  await enabled(page, 'lastfm');
+  await page.locator('#forgottenObsessions').click();
+  await enabled(page, 'lastfm');
+  assert.deepEqual(started, [
+    ['/jobs', { lastFmLogin: 'musiclover', mostPlayed: true }],
+    ['/jobs/forgotten-obsessions', { lastFmLogin: 'musiclover' }]
+  ]);
+  assert.equal(await page.locator('#resultsSection').isHidden(), true);
+});
+
 test('Result counts include each displayed player and update when a group becomes empty', async t => {
   const page = await createPage(t);
   let attempts = 0;

@@ -49,7 +49,7 @@ class JobServiceTest {
     assertEquals("login", failed.lastFmLogin)
     assertEquals(queued.captured.createdAt, failed.createdAt)
     assertEquals(queued.captured.expiresAt, failed.expiresAt)
-    verify(exactly = 0) { playlistService.updateYearlyPlaylists(any(), any(), any(), any()) }
+    verify(exactly = 0) { playlistService.updateYearlyPlaylists(any(), any(), any(), any(), any()) }
     val retry = slot<Runnable>()
     every { scheduler.schedule(capture(retry), any<Instant>()) } returns mockk(relaxed = true)
 
@@ -63,7 +63,9 @@ class JobServiceTest {
 
     assertEquals(JobState.COMPLETED, service.getJobStatus(retryId)?.state)
     assertEquals(JobState.FAILED, service.getJobStatus(failed.jobId)?.state)
-    verify(exactly = 1) { playlistService.updateYearlyPlaylists("client", "login", null, any()) }
+    verify(exactly = 1) {
+      playlistService.updateYearlyPlaylists("client", "login", null, false, any())
+    }
   }
 
   @Test
@@ -94,7 +96,7 @@ class JobServiceTest {
     every { scheduler.schedule(any<Runnable>(), any<Instant>()) } returns mockk(relaxed = true)
     val retryId = service.startYearlyJob("client", "login")
     assertEquals(JobState.QUEUED, service.getJobStatus(retryId)?.state)
-    verify(exactly = 0) { playlistService.updateYearlyPlaylists(any(), any(), any(), any()) }
+    verify(exactly = 0) { playlistService.updateYearlyPlaylists(any(), any(), any(), any(), any()) }
   }
 
   @Test
@@ -119,7 +121,7 @@ class JobServiceTest {
     every { scheduler.schedule(any<Runnable>(), any<Instant>()) } returns mockk(relaxed = true)
     val retryId = service.startYearlyJob("client", "login")
     assertEquals(JobState.QUEUED, service.getJobStatus(retryId)?.state)
-    verify(exactly = 0) { playlistService.updateYearlyPlaylists(any(), any(), any(), any()) }
+    verify(exactly = 0) { playlistService.updateYearlyPlaylists(any(), any(), any(), any(), any()) }
   }
 
   @Test
@@ -173,7 +175,9 @@ class JobServiceTest {
     assertThrows(JobLimitExceededException::class.java) {
       service.startYearlyJob("over-limit", "login")
     }
-    verify(exactly = 1) { playlistService.updateYearlyPlaylists("completed", "login", null, any()) }
+    verify(exactly = 1) {
+      playlistService.updateYearlyPlaylists("completed", "login", null, false, any())
+    }
   }
 
   @Test
@@ -192,7 +196,7 @@ class JobServiceTest {
 
     val jobId = service.startYearlyJob("c", "l")
 
-    verify { playlistService.updateYearlyPlaylists("c", "l", null, any()) }
+    verify { playlistService.updateYearlyPlaylists("c", "l", null, false, any()) }
     val status = service.getJobStatus(jobId)
     assertNotNull(status)
     assertEquals(JobState.COMPLETED, status?.state)
@@ -227,13 +231,13 @@ class JobServiceTest {
         runnable.captured.run()
         mockk(relaxed = true)
       }
-    every { playlistService.updateYearlyPlaylists(any(), any(), null, any()) } throws
+    every { playlistService.updateYearlyPlaylists(any(), any(), null, false, any()) } throws
       AuthenticationRequiredException("LASTFM")
     val service = JobService(playlistService, privateMoodTaxonomyService, jobStatusStore, scheduler)
 
     val jobId = service.startYearlyJob("c", "last fm")
 
-    verify { playlistService.updateYearlyPlaylists("c", "last fm", null, any()) }
+    verify { playlistService.updateYearlyPlaylists("c", "last fm", null, false, any()) }
     val status = service.getJobStatus(jobId)
     assertEquals(JobState.FAILED, status?.state)
     assertEquals("Last.fm authentication required", status?.message)
@@ -252,7 +256,7 @@ class JobServiceTest {
         runnable.captured.run()
         mockk(relaxed = true)
       }
-    every { playlistService.updateYearlyPlaylists(any(), any(), null, any()) } throws
+    every { playlistService.updateYearlyPlaylists(any(), any(), null, false, any()) } throws
       AuthenticationRequiredException("SPOTIFY")
     val service = JobService(playlistService, privateMoodTaxonomyService, jobStatusStore, scheduler)
 

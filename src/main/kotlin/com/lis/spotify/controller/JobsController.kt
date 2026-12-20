@@ -29,7 +29,11 @@ class JobsController(
   private val lastFmAuthenticationService: LastFmAuthenticationService,
   private val spotifyAuthenticationService: SpotifyAuthenticationService,
 ) {
-  data class StartRequest(val lastFmLogin: String, val playlistSize: Int? = null)
+  data class StartRequest(
+    val lastFmLogin: String,
+    val playlistSize: Int? = null,
+    val mostPlayed: Boolean = false,
+  )
 
   @PostMapping
   fun start(
@@ -61,7 +65,7 @@ class JobsController(
     }
 
     return startJob("yearly", clientId) {
-      jobService.startYearlyJob(clientId, lastFmLogin, lastFmToken)
+      jobService.startYearlyJob(clientId, lastFmLogin, lastFmToken, request.mostPlayed)
     }
   }
 

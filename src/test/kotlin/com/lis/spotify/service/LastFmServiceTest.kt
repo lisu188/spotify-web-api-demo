@@ -473,6 +473,63 @@ class LastFmServiceTest {
   }
 
   @Test
+  fun yearlyChartUsesUtcCalendarBoundariesAndRanksTracksByPlayCount() {
+    val rest = mockk<RestTemplate>()
+    val service = service().also { it.rest = rest }
+    val url = io.mockk.slot<URI>()
+    val first = mapOf("name" to "First", "artist" to mapOf("#text" to "A"), "playcount" to "50")
+    val second = mapOf("name" to "Second", "artist" to mapOf("name" to "B"), "playcount" to 4)
+    every { rest.getForObject(capture(url), Map::class.java) } returns
+      mapOf(
+        "weeklytrackchart" to
+          mapOf(
+            "@attr" to mapOf("from" to "1704067200", "to" to "1735689600"),
+            "track" to listOf(second, first, first),
+          ),
+      )
+    assertEquals(
+      listOf(Song("A", "First"), Song("B", "Second")),
+      service.yearlyTopTracks("listener", 2024, "test-session"),
+    )
+    val query = url.captured.query.split("&").toSet()
+    assertTrue(
+      query.containsAll(
+        listOf(
+          "method=user.getWeeklyTrackChart",
+          "user=listener",
+          "from=1704067200",
+          "to=1735689600",
+          "sk=test-session",
+        ),
+      ),
+    )
+  }
+
+  @Test
+  fun currentYearChartsStopAtNowAndRejectUnexpectedDateRanges() {
+    val rest = mockk<RestTemplate>()
+    val now = Instant.parse("2024-06-01T00:00:00Z")
+    val service = service(clock = Clock.fixed(now, ZoneOffset.UTC)).also { it.rest = rest }
+    val url = io.mockk.slot<URI>()
+    every { rest.getForObject(capture(url), Map::class.java) } returns
+      mapOf(
+        "weeklytrackchart" to
+          mapOf(
+            "@attr" to mapOf("from" to 1704067200, "to" to now.epochSecond),
+            "track" to emptyList<String>(),
+          ),
+      )
+    assertTrue(service.yearlyTopTracks("listener", 2024).isEmpty())
+    assertTrue(url.captured.query.split("&").contains("to=${now.epochSecond}"))
+    assertTrue(service.yearlyTopTracks("listener", 2025).isEmpty())
+    assertEquals(
+      502,
+      assertThrows(LastFmException::class.java) { service.yearlyTopTracks("listener", 2023) }.code,
+    )
+    verify(exactly = 2) { rest.getForObject(any<URI>(), Map::class.java) }
+  }
+
+  @Test
   fun globalChartlistFetchesRankedPagesAndSkipsDuplicateSongs() {
     val rest = mockk<RestTemplate>()
     val service = service().also { it.rest = rest }

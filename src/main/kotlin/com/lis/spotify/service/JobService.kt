@@ -60,6 +60,7 @@ class JobService(
     clientId: String,
     lastFmLogin: String,
     lastFmSessionKey: String? = null,
+    mostPlayed: Boolean = false,
   ): String {
     logger.info(
       "Scheduling yearly playlist update for clientId={} lastFmLogin={}",
@@ -74,7 +75,13 @@ class JobService(
       failureMessage = "Yearly playlist refresh failed",
       work = { progress ->
         val updated =
-          playlistService.updateYearlyPlaylists(clientId, lastFmLogin, lastFmSessionKey, progress)
+          playlistService.updateYearlyPlaylists(
+            clientId,
+            lastFmLogin,
+            lastFmSessionKey,
+            mostPlayed,
+            progress,
+          )
         val message =
           when (updated.size) {
             0 -> "No Spotify matches found. Your playlists are unchanged."

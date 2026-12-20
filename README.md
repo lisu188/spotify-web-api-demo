@@ -280,9 +280,11 @@ access or refresh tokens.
 ## Workflow Notes
 
 Connect Spotify, enter your Last.fm username and wait for verification.
-Press Enter in the username field or select **Build yearly playlists**. If
-Last.fm asks you to connect, authorize the account and start the build again.
-The studio remembers your username across the redirect.
+Choose **Recent listens** (the default) or **Most played** under **Tracks for
+each year**. Press Enter in the username field or select **Build yearly
+playlists**. If Last.fm asks you to connect, authorize the account and start
+the build again. The studio remembers your username and your selection across
+the redirect.
 
 The background job updates public Spotify playlists named `LAST.FM <year>`
 and `LAST.FM` for all-time favorites. It reuses existing playlists by name,
@@ -409,8 +411,15 @@ from creating duplicate named playlists within the current single instance.
 
 ## Yearly generation concurrency
 
-Yearly generation processes four years at a time and selects up to the latest
-250 Last.fm scrobbles from each year, from 2005 through the current year.
+Yearly generation processes four years at a time, from 2005 through the
+current year. **Recent listens** matches up to the latest 250 Last.fm
+scrobbles from each year. **Most played** requests a calendar-year track
+chart in UTC, ranks tracks by play count and matches up to 350 distinct
+tracks. The service checks that the returned period matches the requested
+dates before it updates a playlist. Both modes use the same authenticated
+background job. API clients can select **Most played** by including
+`"mostPlayed": true` in the JSON body of `POST /jobs`.
+
 After the yearly updates, the job reads up to seven pages of 50 tracks from
 [Last.fm's overall chart](https://www.last.fm/api/show/user.getTopTracks)
 for the all-time playlist. The job validates the pages before updating that

@@ -325,36 +325,76 @@ class LastFmService(
         )
       val payload = fetchPayload(uri, "all-time top tracks")
       currentCoroutineContext().ensureActive()
-      val chart = payload["toptracks"] as? Map<*, *> ?: invalidGlobalChart()
+      val chart = payload["toptracks"] as? Map<*, *> ?: invalidChart()
       val attributes = chart["@attr"] as? Map<*, *>
-      val totalPages = parseIntValue(attributes?.get("totalPages")) ?: invalidGlobalChart()
+      val totalPages = parseIntValue(attributes?.get("totalPages")) ?: invalidChart()
       val reportedPage = parseIntValue(attributes?.get("page"))
-      if (totalPages < 0 || (reportedPage != null && reportedPage != page)) invalidGlobalChart()
-      val rows =
-        when (val tracks = chart["track"]) {
-          is List<*> -> tracks
-          is Map<*, *> -> listOf(tracks)
-          null -> if (totalPages == 0) emptyList() else invalidGlobalChart()
-          else -> invalidGlobalChart()
-        }
+      if (totalPages < 0 || (reportedPage != null && reportedPage != page)) invalidChart()
+      val rows = chartRows(chart, allowEmpty = totalPages == 0)
       // A partial chart must never replace a complete playlist.
       if (rows.size > GLOBAL_CHART_PAGE_SIZE || (rows.isEmpty() && (page > 1 || totalPages > 1))) {
-        invalidGlobalChart()
+        invalidChart()
       }
-      for (row in rows) {
-        val track = row as? Map<*, *> ?: invalidGlobalChart()
-        val artist = (track["artist"] as? Map<*, *>)?.get("name") as? String
-        val title = track["name"] as? String
-        if (artist.isNullOrBlank() || title.isNullOrBlank()) invalidGlobalChart()
-        songs += Song(artist.trim(), title.trim())
-      }
+      songs += rows.map(::chartSong)
       if (page >= totalPages) break
     }
     return songs.distinctBy { it.normalizedKey() }
   }
 
-  private fun invalidGlobalChart(): Nothing =
-    throw LastFmException(502, "Last.fm returned an incomplete all-time chart.")
+  /**
+   * Last.fm's chart endpoint accepts a UTC interval. Never use a default weekly chart for a year.
+   */
+  fun yearlyTopTracks(lastFmLogin: String, year: Int, sessionKey: String? = null): List<Song> {
+    val login = lastFmLogin.trim()
+    if (login.isEmpty()) throw LastFmException(400, "user is required")
+    val start = LocalDate.of(year, 1, 1)
+    val from = start.atStartOfDay().toEpochSecond(ZoneOffset.UTC)
+    val to =
+      minOf(
+        start.plusYears(1).atStartOfDay().toEpochSecond(ZoneOffset.UTC),
+        clock.instant().epochSecond,
+      )
+    if (to <= from) return emptyList()
+    val uri =
+      buildUri(
+        "user.getWeeklyTrackChart",
+        mapOf("user" to login, "from" to from, "to" to to),
+        sessionKey,
+      )
+    val chart =
+      fetchPayload(uri, "yearly top tracks")["weeklytrackchart"] as? Map<*, *> ?: invalidChart()
+    val attributes = chart["@attr"] as? Map<*, *> ?: invalidChart()
+    if (parseLongValue(attributes["from"]) != from || parseLongValue(attributes["to"]) != to)
+      invalidChart()
+    return chartRows(chart, allowEmpty = true)
+      .map { row ->
+        val count = parseLongValue(row["playcount"])?.takeIf { it > 0 } ?: invalidChart()
+        chartSong(row) to count
+      }
+      .sortedByDescending { it.second }
+      .map { it.first }
+      .distinctBy { it.normalizedKey() }
+      .take(GLOBAL_CHART_MAX_PAGES * GLOBAL_CHART_PAGE_SIZE)
+  }
+
+  private fun chartRows(chart: Map<*, *>, allowEmpty: Boolean): List<Map<*, *>> =
+    when (val tracks = chart["track"]) {
+      is List<*> -> tracks.map { it as? Map<*, *> ?: invalidChart() }
+      is Map<*, *> -> listOf(tracks)
+      null -> if (allowEmpty) emptyList() else invalidChart()
+      else -> invalidChart()
+    }
+
+  private fun chartSong(track: Map<*, *>): Song {
+    val artist = track["artist"] as? Map<*, *> ?: invalidChart()
+    val name = (artist["name"] ?: artist["#text"]) as? String
+    val title = track["name"] as? String
+    if (name.isNullOrBlank() || title.isNullOrBlank()) invalidChart()
+    return Song(name.trim(), title.trim())
+  }
+
+  private fun invalidChart(): Nothing =
+    throw LastFmException(502, "Last.fm returned an incomplete or unexpected track chart.")
 
   fun trackSimilar(artist: String, track: String, limit: Int = 20): List<LastFmSimilarTrack> {
     require(artist.isNotBlank()) { "artist is required" }

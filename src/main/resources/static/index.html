@@ -104,7 +104,19 @@
                     <form id="lastFmForm" class="profile-field"><label for="lastFmId">Your Last.fm username</label><div class="input-wrap"><span aria-hidden="true">@</span><input id="lastFmId" name="lastFmId" placeholder="e.g. musiclover" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" aria-describedby="usernameHint" disabled></div><p id="usernameHint" class="input-hint" aria-live="polite">Use a profile with a public listening history.</p><button id="retryProfile" class="subtle-link" type="button" hidden>Check profile again</button></form>
                 </div>
                 <div class="lastfm-tools">
-                    <div class="lastfm-tool"><span class="tool-number">03 / THROUGH THE YEARS</span><h4>Your yearly soundtracks</h4><p>A playlist for each year of listening, plus your all-time favorites.</p><button id="lastfm" class="button button-secondary" type="submit" form="lastFmForm" disabled>Build yearly playlists <span aria-hidden="true">↗</span></button><small>Public playlists</small></div>
+                    <div class="lastfm-tool">
+                        <span class="tool-number">03 / THROUGH THE YEARS</span>
+                        <h4>Your yearly soundtracks</h4>
+                        <p>A playlist for each year of listening, plus your all-time favorites.</p>
+                        <label class="yearly-choice" for="yearlySelection">Tracks for each year
+                            <select id="yearlySelection" disabled>
+                                <option value="recent">Recent listens</option>
+                                <option value="mostPlayed">Most played</option>
+                            </select>
+                        </label>
+                        <button id="lastfm" class="button button-secondary" type="submit" form="lastFmForm" disabled>Build yearly playlists <span aria-hidden="true">↗</span></button>
+                        <small>Public playlists</small>
+                    </div>
                     <div class="lastfm-tool"><span class="tool-number">04 / A SECOND CHANCE</span><h4>Forgotten obsessions</h4><p>The tracks you once loved, waiting to find their way back into rotation.</p><button id="forgottenObsessions" class="button button-secondary" type="button" disabled>Find old favorites <span aria-hidden="true">↗</span></button><small>Public playlist</small></div>
                     <div class="lastfm-tool"><span class="tool-number">05 / A FEELING FOR EVERYTHING</span><h4>Your private moods</h4><p>Six sides of your taste: Anchor, Happy, Sad, Surge, Night Drift, and Frontier.</p><button id="privateMoodTaxonomy" class="button button-secondary" type="button" disabled>Build mood playlists <span aria-hidden="true">↗</span></button><small>Private playlists · 50 tracks each at most</small></div>
                 </div>

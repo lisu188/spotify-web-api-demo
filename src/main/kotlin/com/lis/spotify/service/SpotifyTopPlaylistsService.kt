@@ -122,6 +122,7 @@ class SpotifyTopPlaylistsService(
     clientId: String,
     lastFmLogin: String,
     lastFmSessionKey: String? = null,
+    mostPlayed: Boolean = false,
     progress: (Int, String) -> Unit = { _, _ -> },
   ): List<Playlist> {
     val startedAt = System.nanoTime()
@@ -129,7 +130,13 @@ class SpotifyTopPlaylistsService(
     try {
       val updated =
         runBlocking(Dispatchers.IO) {
-          updateYearlyPlaylistsSuspending(clientId, lastFmLogin, lastFmSessionKey, progress)
+          updateYearlyPlaylistsSuspending(
+            clientId,
+            lastFmLogin,
+            lastFmSessionKey,
+            mostPlayed,
+            progress,
+          )
         }
       succeeded = true
       return updated
@@ -146,6 +153,7 @@ class SpotifyTopPlaylistsService(
     clientId: String,
     lastFmLogin: String,
     lastFmSessionKey: String? = null,
+    mostPlayed: Boolean = false,
     progress: (Int, String) -> Unit = { _, _ -> },
   ): List<Playlist> = coroutineScope {
     val years = (firstSupportedYear..getYear()).toList().sortedDescending()
@@ -197,15 +205,19 @@ class SpotifyTopPlaylistsService(
             if (index >= years.size) break
             val year = years[index]
             val songs =
-              lastFmService
-                .yearlyChartlist(
-                  clientId,
-                  year,
-                  lastFmLogin,
-                  yearlyLimit,
-                  sessionKey = lastFmSessionKey,
-                )
-                .take(yearlyLimit)
+              if (mostPlayed) {
+                lastFmService.yearlyTopTracks(lastFmLogin, year, lastFmSessionKey)
+              } else {
+                lastFmService
+                  .yearlyChartlist(
+                    clientId,
+                    year,
+                    lastFmLogin,
+                    yearlyLimit,
+                    sessionKey = lastFmSessionKey,
+                  )
+                  .take(yearlyLimit)
+              }
             updated[index + 1] = refreshPlaylist("LAST.FM $year", songs)
             context.ensureActive()
             synchronized(progressLock) {

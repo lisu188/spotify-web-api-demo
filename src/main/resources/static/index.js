@@ -41,6 +41,7 @@
         byId('bandPlaylist').disabled = blocked || bands().length < 2 || bands().length > 20;
         byId('bandNames').disabled = blocked;
         byId('lastFmId').disabled = blocked || !lastFmConfigured;
+        byId('yearlySelection').disabled = blocked || !lastFmConfigured;
         byId('retryProfile').disabled = blocked || !lastFmConfigured;
         Object.values(jobKinds).forEach((kind) => {
             byId(kind.button).disabled = blocked || !lastFmConfigured || !verifiedUsername || verifiedUsername !== byId('lastFmId').value.trim();
@@ -168,6 +169,8 @@
             clearTimeout(verificationTimer);
             clearSavedJob();
             byId('lastFmId').value = '';
+            byId('yearlySelection').value = 'recent';
+            try { sessionStorage.removeItem('replayYearlySelection'); } catch { /* Optional preference. */ }
             clearResults();
             ['spotifyStatus', 'bandStatus', 'lastfmStatus', 'authStatus'].forEach((id) => status(id, ''));
             status('usernameHint', 'Use a profile with a public listening history.');
@@ -279,6 +282,13 @@
             }
         }, 400);
     }
+    // Keep the user's choice across the Last.fm sign-in redirect in this tab.
+    try {
+        if (sessionStorage.getItem('replayYearlySelection') === 'mostPlayed') byId('yearlySelection').value = 'mostPlayed';
+    } catch { /* Storage may be blocked. */ }
+    byId('yearlySelection').addEventListener('change', (event) => {
+        try { sessionStorage.setItem('replayYearlySelection', event.target.value); } catch { /* Optional preference. */ }
+    });
     byId('lastFmId').addEventListener('input', verifyUsername);
     byId('retryProfile').addEventListener('click', verifyUsername);
 
@@ -404,7 +414,9 @@
             waitForProgress();
             status('lastfmStatus', 'Starting your playlist build…');
             try {
-                const job = await request(kind.path, { method: 'POST', body: { lastFmLogin: verifiedUsername }, allowLastFmAuth: true });
+                const body = { lastFmLogin: verifiedUsername };
+                if (yearly && byId('yearlySelection').value === 'mostPlayed') body.mostPlayed = true;
+                const job = await request(kind.path, { method: 'POST', body, allowLastFmAuth: true });
                 if (!job || typeof job.jobId !== 'string' || !/^[a-zA-Z0-9-]{1,100}$/.test(job.jobId)) throw new Error('The build response could not be read. Check your library before trying again.');
                 activeJob = { id: job.jobId, kind: name };
                 pollFailures = 0;

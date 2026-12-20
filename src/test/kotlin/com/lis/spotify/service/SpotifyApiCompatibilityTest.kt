@@ -1,8 +1,11 @@
 package com.lis.spotify.service
 
+import com.lis.spotify.domain.JobState
 import com.lis.spotify.domain.Playlist
 import com.lis.spotify.domain.Song
 import com.lis.spotify.domain.Track
+import com.lis.spotify.persistence.InMemoryJobStatusStore
+import com.lis.spotify.persistence.InMemoryLastFmRecentTracksCacheStore
 import com.lis.spotify.persistence.InMemorySpotifySearchCacheStore
 import io.mockk.every
 import io.mockk.mockk
@@ -26,6 +29,7 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
+import org.springframework.scheduling.TaskScheduler
 import org.springframework.test.web.client.MockRestServiceServer
 import org.springframework.test.web.client.match.MockRestRequestMatchers.content
 import org.springframework.test.web.client.match.MockRestRequestMatchers.method
@@ -44,6 +48,95 @@ class SpotifyApiCompatibilityTest {
   init {
     every { authentication.getHeaders("listener") } returns
       HttpHeaders().apply { setBearerAuth("test-access") }
+  }
+
+  @Test
+  fun yearlyJobMatchesBothChartFormatsAndPersistsOnlyTheOwnersPlaylistLinks() {
+    val clock = Clock.systemUTC()
+    val lastFm = LastFmService(mockk(), InMemoryLastFmRecentTracksCacheStore(), clock)
+    val charts = MockRestServiceServer.bindTo(lastFm.rest).build()
+    charts
+      .expect { request ->
+        assertEquals(HttpMethod.GET, request.method)
+        assertTrue(request.uri.query.contains("method=user.getWeeklyTrackChart"))
+        assertTrue(request.uri.query.contains("from=1704067200"))
+        assertTrue(request.uri.query.contains("to=1735689600"))
+      }
+      .andRespond(
+        withSuccess(
+          """{"weeklytrackchart":{"track":[{"artist":{"#text":"Artist"},"name":"Song","playcount":"7"}],
+        "@attr":{"user":"login","from":"1704067200","to":"1735689600"}}}""",
+          MediaType.APPLICATION_JSON,
+        ),
+      )
+    charts
+      .expect { request ->
+        assertTrue(request.uri.query.contains("method=user.getTopTracks"))
+        assertTrue(request.uri.query.contains("period=overall"))
+      }
+      .andRespond(
+        withSuccess(
+          """{"toptracks":{"track":[{"artist":{"name":"Artist"},"name":"Song"}],
+        "@attr":{"user":"login","page":"1","totalPages":"1","total":"1"}}}""",
+          MediaType.APPLICATION_JSON,
+        ),
+      )
+    spotify
+      .expect { request ->
+        assertEquals("/v1/search", request.uri.path)
+        assertTrue(request.uri.query.contains("track:Song", ignoreCase = true))
+      }
+      .andRespond(
+        withSuccess(
+          """{"tracks":{"items":[${trackJson("matched")}]}}""",
+          MediaType.APPLICATION_JSON,
+        ),
+      )
+    spotify
+      .expect(requestTo("https://api.spotify.com/v1/me/playlists"))
+      .andRespond(
+        withSuccess(
+          """{"items":[{"name":"LAST.FM 2024","id":"year"},{"name":"LAST.FM","id":"all"}],"next":null}""",
+          MediaType.APPLICATION_JSON,
+        ),
+      )
+    for (id in listOf("year", "all")) {
+      val url = "https://api.spotify.com/v1/playlists/$id/items"
+      spotify
+        .expect(requestTo(url))
+        .andExpect(method(HttpMethod.GET))
+        .andRespond(withSuccess(pageJson(emptyList()), MediaType.APPLICATION_JSON))
+      spotify
+        .expect(requestTo(url))
+        .andExpect(method(HttpMethod.POST))
+        .andExpect(content().json(urisJson(listOf("matched"))))
+        .andRespond(withSuccess("""{"snapshot_id":"saved"}""", MediaType.APPLICATION_JSON))
+      spotify
+        .expect(requestTo(url))
+        .andExpect(method(HttpMethod.GET))
+        .andRespond(withSuccess(pageJson(listOf("matched")), MediaType.APPLICATION_JSON))
+    }
+    val search = SpotifySearchService(rest, InMemorySpotifySearchCacheStore(), clock)
+    val playlists =
+      SpotifyTopPlaylistsService(service, mockk(), lastFm, search).apply {
+        firstSupportedYear = 2024
+        currentYearProvider = { 2024 }
+      }
+    val scheduler = mockk<TaskScheduler>()
+    val task = io.mockk.slot<Runnable>()
+    every { scheduler.schedule(capture(task), any<java.time.Instant>()) } returns
+      mockk(relaxed = true)
+    val jobs = JobService(playlists, mockk(), InMemoryJobStatusStore(), scheduler)
+    val id = jobs.startYearlyJob("listener", "login", "test-session", mostPlayed = true)
+    assertEquals(JobState.QUEUED, jobs.getJobStatus(id, "listener")?.state)
+    task.captured.run()
+    val status = requireNotNull(jobs.getJobStatus(id, "listener"))
+    assertEquals(JobState.COMPLETED, status.state)
+    assertEquals(listOf("all", "year"), status.playlistIds)
+    assertEquals(listOf("LAST.FM", "LAST.FM 2024"), status.playlistNames)
+    assertEquals(null, jobs.getJobStatus(id, "other"))
+    charts.verify()
+    spotify.verify()
   }
 
   @Test
