@@ -14,7 +14,8 @@ package com.lis.spotify.service
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.google.common.cache.Cache
-import com.google.common.cache.CacheBuilder
+import com.lis.spotify.MAX_SPOTIFY_SEARCHES
+import com.lis.spotify.boundedCache
 import com.lis.spotify.domain.SearchResult
 import com.lis.spotify.domain.Song
 import com.lis.spotify.domain.Track
@@ -77,7 +78,7 @@ class SpotifySearchService(
   private val cacheHits = AtomicLong()
   private val combinedLookups = AtomicLong()
   private val lookupAttempts = AtomicLong()
-  internal var cacheTtl = configuredCacheTtl
+  private val cacheTtl = configuredCacheTtl
   internal var sleeper: SpotifySearchSleeper = SpotifySearchSleeper { millis ->
     Thread.sleep(millis)
   }
@@ -85,7 +86,7 @@ class SpotifySearchService(
   private val logger = LoggerFactory.getLogger(SpotifySearchService::class.java)
   private val mapper = jacksonObjectMapper()
   private val searchCache: Cache<String, StoredSpotifySearchCacheEntry> =
-    CacheBuilder.newBuilder().expireAfterWrite(1, TimeUnit.HOURS).build()
+    boundedCache(MAX_SPOTIFY_SEARCHES, cacheTtl)
 
   fun doSearch(song: Song, clientId: String): SearchResult? =
     runBlocking(Dispatchers.IO) { search(song, clientId) }
@@ -95,9 +96,11 @@ class SpotifySearchService(
     val query = buildQuery(song)
     val cacheKey = cacheKey(clientId, query)
     val now = clock.instant()
-    findMemoryCacheResult(cacheKey, now)?.let {
-      cacheHits.incrementAndGet()
-      return it
+    if (!cacheTtl.isZero) {
+      findMemoryCacheResult(cacheKey, now)?.let {
+        cacheHits.incrementAndGet()
+        return it
+      }
     }
 
     val pending = CompletableDeferred<SearchResult?>()
@@ -123,14 +126,14 @@ class SpotifySearchService(
         return cachedResult
       }
       val result = fetchSearchResult(query, clientId, cacheKey)
-      if (result != null) {
+      if (result != null && !cacheTtl.isZero) {
         val entry = createCacheEntry(cacheKey, clientId, query, result, clock.instant())
         searchCache.put(cacheKey, entry)
         // Followers can proceed immediately, even if the optional persistent store is slow.
         pending.complete(result)
         runInterruptible(Dispatchers.IO) { persistCacheEntry(entry) }
       } else {
-        pending.complete(null)
+        pending.complete(result)
       }
       return result
     } catch (ex: Throwable) {
@@ -203,6 +206,7 @@ class SpotifySearchService(
   }
 
   private fun findFreshCacheEntry(cacheKey: String, now: Instant): StoredSpotifySearchCacheEntry? {
+    if (cacheTtl.isZero) return null
     val memoryEntry = searchCache.getIfPresent(cacheKey)
     if (memoryEntry != null) {
       return memoryEntry.takeIf { it.isFresh(now) }

@@ -1,8 +1,9 @@
 package com.lis.spotify.service
 
 import com.google.common.cache.Cache
-import com.google.common.cache.CacheBuilder
 import com.lis.spotify.AppEnvironment.LastFm
+import com.lis.spotify.boundedCache
+import java.time.Duration
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneOffset
@@ -24,10 +25,9 @@ import org.springframework.web.util.UriComponentsBuilder
 @Service
 class LastFmHistoryService(restTemplateBuilder: RestTemplateBuilder = RestTemplateBuilder()) {
   private val rest = restTemplateBuilder.withDefaultTimeouts().build()
-  private val yearlyCache: Cache<String, LastFmYearSummary> =
-    CacheBuilder.newBuilder().expireAfterWrite(24, TimeUnit.HOURS).build()
+  private val yearlyCache: Cache<String, LastFmYearSummary> = boundedCache(512, Duration.ofDays(1))
   private val monthlyCache: Cache<String, LastFmMonthSummary> =
-    CacheBuilder.newBuilder().expireAfterWrite(24, TimeUnit.HOURS).build()
+    boundedCache(512, Duration.ofDays(1))
   private val yearlyLoads = ConcurrentHashMap<String, CompletableFuture<LastFmYearSummary>>()
   private val monthlyLoads = ConcurrentHashMap<String, CompletableFuture<LastFmMonthSummary>>()
   private val lastFmRequestPermits = Semaphore(LASTFM_REQUEST_CONCURRENCY, true)
@@ -197,7 +197,7 @@ class LastFmHistoryService(restTemplateBuilder: RestTemplateBuilder = RestTempla
     if (!acquired) throw LastFmHistoryBusyException()
     val payload =
       try {
-        rest.getForObject(uri, Map::class.java) as? Map<*, *> ?: emptyMap<Any, Any>()
+        rest.getForObject(uri, Map::class.java) ?: emptyMap<Any, Any>()
       } finally {
         lastFmRequestPermits.release()
       }

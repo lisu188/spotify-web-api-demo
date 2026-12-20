@@ -123,6 +123,23 @@ class LastFmServiceTest {
   }
 
   @Test
+  fun zeroTtlBypassesBothRecentTracksCaches() {
+    val store = mockk<LastFmRecentTracksCacheStore>()
+    val rest = mockk<RestTemplate>()
+    val service =
+      service(store = store, cacheTtl = Duration.ZERO, persistentRecentTracksCacheEnabled = true)
+    service.rest = rest
+    every { rest.getForObject(any<URI>(), String::class.java) } returns
+      recentTracksPayload(1, Song("A", "T1"))
+
+    repeat(2) { assertEquals("T1", service.yearlyChartlist("cid", 2020, "login").single().title) }
+
+    verify(exactly = 2) { rest.getForObject(any<URI>(), String::class.java) }
+    verify(exactly = 0) { store.findByKey(any()) }
+    verify(exactly = 0) { store.save(any()) }
+  }
+
+  @Test
   fun yearlyChartlistUsesPersistentCacheAcrossServiceInstances() {
     val store = InMemoryLastFmRecentTracksCacheStore()
     val rest = mockk<RestTemplate>()

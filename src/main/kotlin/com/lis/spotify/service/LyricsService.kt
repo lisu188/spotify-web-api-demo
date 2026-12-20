@@ -2,10 +2,10 @@ package com.lis.spotify.service
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.google.common.cache.Cache
-import com.google.common.cache.CacheBuilder
+import com.lis.spotify.boundedCache
 import com.lis.spotify.domain.Song
 import java.net.URI
-import java.util.concurrent.TimeUnit
+import java.time.Duration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -60,10 +60,10 @@ class LyricsService(
 
   private val logger = LoggerFactory.getLogger(LyricsService::class.java)
   private val lyricsCache: Cache<Pair<String, String>, LyricsLookupResult> =
-    CacheBuilder.newBuilder().expireAfterWrite(12, TimeUnit.HOURS).build()
+    boundedCache(2_048, Duration.ofHours(12))
   private val moodProfileCache:
     Cache<Pair<String, String>, PrivateMoodTaxonomyService.PrivateMoodLyricsProfile> =
-    CacheBuilder.newBuilder().expireAfterWrite(7, TimeUnit.DAYS).build()
+    boundedCache(4_096, Duration.ofDays(7))
 
   fun fetchLyrics(song: Song): String? {
     val key = song.normalizedKey()
@@ -603,7 +603,7 @@ class LyricsService(
 
   private fun parseOpenAiError(ex: HttpStatusCodeException): Map<String, String> {
     return runCatching {
-        val payload = mapper.readValue(ex.responseBodyAsString, Map::class.java) as? Map<*, *>
+        val payload = mapper.readValue(ex.responseBodyAsString, Map::class.java)
         val error = payload?.get("error") as? Map<*, *>
         buildMap {
           (error?.get("code") as? String)?.let { put("code", it) }

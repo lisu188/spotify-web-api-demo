@@ -13,6 +13,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -136,6 +137,22 @@ class SpotifySearchServiceTest {
     service.doSearch(song, "cid2")
 
     coVerify(exactly = 2) { rest.doRequestSuspending(any(), any(), any<() -> Any>()) }
+  }
+
+  @Test
+  fun zeroTtlBypassesBothSearchCachesWithoutDroppingResults() {
+    val rest = restService()
+    val store = mockk<SpotifySearchCacheStore>()
+    val service =
+      SpotifySearchService(rest, store, fixedClock(), configuredCacheTtl = Duration.ZERO)
+    val result = SearchResult(SearchResultInternal(emptyList()))
+    coEvery { rest.doRequestSuspending(any(), any(), any<() -> Any>()) } returns result
+
+    repeat(2) { assertEquals(result, service.doSearch(Song("artist", "title"), "cid")) }
+
+    coVerify(exactly = 2) { rest.doRequestSuspending(any(), any(), any<() -> Any>()) }
+    verify(exactly = 0) { store.findByKey(any()) }
+    verify(exactly = 0) { store.save(any()) }
   }
 
   @Test

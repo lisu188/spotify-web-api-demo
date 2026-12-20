@@ -3,8 +3,9 @@ package com.lis.spotify.service
 import com.fasterxml.jackson.core.JsonToken
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.google.common.cache.Cache
-import com.google.common.cache.CacheBuilder
 import com.lis.spotify.AppEnvironment.LastFm
+import com.lis.spotify.MAX_RECENT_TRACKS_PAGES
+import com.lis.spotify.boundedCache
 import com.lis.spotify.domain.Song
 import com.lis.spotify.persistence.CachedLastFmRecentTracksPage
 import com.lis.spotify.persistence.LastFmRecentTracksCacheStore
@@ -53,19 +54,20 @@ class LastFmService(
   internal var rest = restTemplateBuilder.withDefaultTimeouts().build()
   internal var sleeper: LastFmSleeper = LastFmSleeper { millis -> Thread.sleep(millis) }
   internal var recentTracksParallelism = configuredRecentTracksParallelism.coerceAtLeast(1)
-  internal var cacheTtl = configuredCacheTtl
+  private val cacheTtl = configuredCacheTtl
   internal var persistentRecentTracksCacheEnabled = configuredPersistentRecentTracksCacheEnabled
 
   private val logger = LoggerFactory.getLogger(LastFmService::class.java)
   private val mapper = jacksonObjectMapper()
   private val recentTracksCache: Cache<String, StoredLastFmRecentTracksPage> =
-    CacheBuilder.newBuilder().expireAfterWrite(1, TimeUnit.HOURS).build()
+    boundedCache(MAX_RECENT_TRACKS_PAGES, cacheTtl)
   private val similarTracksCache: Cache<String, List<LastFmSimilarTrack>> =
-    CacheBuilder.newBuilder().expireAfterWrite(1, TimeUnit.HOURS).build()
+    boundedCache(1_024, Duration.ofHours(1))
   private val similarArtistsCache: Cache<String, List<LastFmSimilarArtist>> =
-    CacheBuilder.newBuilder().expireAfterWrite(1, TimeUnit.HOURS).build()
+    boundedCache(1_024, Duration.ofHours(1))
+  // One complete library can contain up to 10,000 artists.
   private val libraryExportCache: Cache<String, LastFmLibraryExport> =
-    CacheBuilder.newBuilder().expireAfterWrite(1, TimeUnit.HOURS).build()
+    boundedCache(8, Duration.ofHours(1))
 
   private val libraryExportLoads =
     ConcurrentHashMap<String, CompletableFuture<LastFmLibraryExport>>()
@@ -139,7 +141,8 @@ class LastFmService(
 
   private fun fetchPayload(uri: URI, context: String): Map<String, Any?> {
     return executeWithRetries(context) {
-      (rest.getForObject(uri, Map::class.java) as? Map<*, *>)
+      rest
+        .getForObject(uri, Map::class.java)
         ?.entries
         ?.associate { (key, value) -> key.toString() to value }
         .orEmpty()
@@ -833,6 +836,7 @@ class LastFmService(
     recentTracksPage: CachedLastFmRecentTracksPage,
     now: Instant,
   ) {
+    if (cacheTtl.isZero) return
     val entry =
       StoredLastFmRecentTracksPage(
         cacheKey = cacheKey,
@@ -861,6 +865,7 @@ class LastFmService(
     cacheKey: String,
     now: Instant,
   ): StoredLastFmRecentTracksPage? {
+    if (cacheTtl.isZero) return null
     val memoryEntry = recentTracksCache.getIfPresent(cacheKey)
     if (memoryEntry != null) {
       return memoryEntry.takeIf { it.isFresh(now) }
