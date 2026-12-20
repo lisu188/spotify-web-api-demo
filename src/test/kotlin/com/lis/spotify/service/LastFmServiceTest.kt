@@ -1,6 +1,9 @@
 package com.lis.spotify.service
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.lis.spotify.config.ExceptionLoggingAdvice
 import com.lis.spotify.controller.LastFmController
 import com.lis.spotify.domain.Song
@@ -9,7 +12,6 @@ import com.lis.spotify.persistence.LastFmRecentTracksCacheStore
 import com.lis.spotify.persistence.StoredLastFmRecentTracksPage
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.spyk
 import io.mockk.verify
 import jakarta.servlet.http.Cookie
 import java.net.URI
@@ -29,6 +31,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.slf4j.LoggerFactory
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
@@ -39,6 +42,7 @@ import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.HttpServerErrorException
 import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.client.RestTemplate
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 class LastFmServiceTest {
   @Test
@@ -52,6 +56,53 @@ class LastFmServiceTest {
     val songs = service.yearlyChartlist("cid", 2020, "login")
 
     assertEquals(listOf(Song("A", "T")), songs)
+  }
+
+  @Test
+  fun profileAndChartLogsOmitAccountDetailsEvenWhenRequestsFail() {
+    val logger = LoggerFactory.getLogger(LastFmService::class.java) as Logger
+    val originalLevel = logger.level
+    val events = ListAppender<ILoggingEvent>().apply { start() }
+    val rest = mockk<RestTemplate>()
+    val service =
+      service().also {
+        it.rest = rest
+        it.sleeper = LastFmSleeper {}
+      }
+    val client = "session_test_only"
+    val login = "profile_test_only"
+    val detail = "upstream_test_only"
+    val response =
+      HttpClientErrorException.create(
+        HttpStatus.BAD_REQUEST,
+        "Bad request",
+        HttpHeaders(),
+        """{"error":10,"message":"$detail $login"}""".toByteArray(),
+        null,
+      )
+    every { rest.getForObject(any<URI>(), Map::class.java) } throws response
+    every { rest.getForObject(any<URI>(), String::class.java) } throws
+      ResourceAccessException("$detail $login") andThen
+      recentTracksPayload(1, Song("A", "B"))
+
+    logger.addAppender(events)
+    logger.level = Level.DEBUG
+    try {
+      val error = assertThrows(LastFmException::class.java) { service.userExists(login) }
+      assertEquals(10, error.code)
+      assertTrue(!error.message.contains(detail) && !error.message.contains(login))
+      assertEquals(listOf(Song("A", "B")), service.yearlyChartlist(client, 2024, login))
+      assertTrue(events.list.any { it.level == Level.WARN })
+      assertTrue(events.list.any { it.level == Level.DEBUG })
+      for (event in events.list) {
+        assertTrue(listOf(client, login, detail).none { it in event.formattedMessage })
+        assertEquals(null, event.throwableProxy)
+      }
+    } finally {
+      logger.detachAppender(events)
+      logger.level = originalLevel
+      events.stop()
+    }
   }
 
   @Test
@@ -120,6 +171,23 @@ class LastFmServiceTest {
 
     assertEquals(listOf(Song("A", "T1")), songs)
     verify(exactly = 1) { rest.getForObject(any<URI>(), String::class.java) }
+  }
+
+  @Test
+  fun zeroTtlBypassesBothRecentTracksCaches() {
+    val store = mockk<LastFmRecentTracksCacheStore>()
+    val rest = mockk<RestTemplate>()
+    val service =
+      service(store = store, cacheTtl = Duration.ZERO, persistentRecentTracksCacheEnabled = true)
+    service.rest = rest
+    every { rest.getForObject(any<URI>(), String::class.java) } returns
+      recentTracksPayload(1, Song("A", "T1"))
+
+    repeat(2) { assertEquals("T1", service.yearlyChartlist("cid", 2020, "login").single().title) }
+
+    verify(exactly = 2) { rest.getForObject(any<URI>(), String::class.java) }
+    verify(exactly = 0) { store.findByKey(any()) }
+    verify(exactly = 0) { store.save(any()) }
   }
 
   @Test
@@ -457,14 +525,183 @@ class LastFmServiceTest {
   }
 
   @Test
-  fun globalChartlistForwardsPage() {
-    val service = spyk(service())
-    every { service.yearlyChartlist("", 1970, "login", startPage = 2) } returns
-      listOf(Song("a", "b"))
+  fun yearlyChartUsesUtcCalendarBoundariesAndRanksTracksByPlayCount() {
+    val rest = mockk<RestTemplate>()
+    val service = service().also { it.rest = rest }
+    val url = io.mockk.slot<URI>()
+    val first = mapOf("name" to "First", "artist" to mapOf("#text" to "A"), "playcount" to "50")
+    val second = mapOf("name" to "Second", "artist" to mapOf("name" to "B"), "playcount" to 4)
+    every { rest.getForObject(capture(url), Map::class.java) } returns
+      mapOf(
+        "weeklytrackchart" to
+          mapOf(
+            "@attr" to mapOf("from" to "1704067200", "to" to "1735689600"),
+            "track" to listOf(second, first, first),
+          ),
+      )
+    assertEquals(
+      listOf(Song("A", "First"), Song("B", "Second")),
+      service.yearlyTopTracks("listener", 2024, "test-session"),
+    )
+    val query = url.captured.query.split("&").toSet()
+    assertTrue(
+      query.containsAll(
+        listOf(
+          "method=user.getWeeklyTrackChart",
+          "user=listener",
+          "from=1704067200",
+          "to=1735689600",
+          "sk=test-session",
+        ),
+      ),
+    )
+  }
 
-    val result = service.globalChartlist("login", 2)
+  @Test
+  fun currentYearChartsStopAtNowAndRejectUnexpectedDateRanges() {
+    val rest = mockk<RestTemplate>()
+    val now = Instant.parse("2024-06-01T00:00:00Z")
+    val service = service(clock = Clock.fixed(now, ZoneOffset.UTC)).also { it.rest = rest }
+    val url = io.mockk.slot<URI>()
+    every { rest.getForObject(capture(url), Map::class.java) } returns
+      mapOf(
+        "weeklytrackchart" to
+          mapOf(
+            "@attr" to mapOf("from" to 1704067200, "to" to now.epochSecond),
+            "track" to emptyList<String>(),
+          ),
+      )
+    assertTrue(service.yearlyTopTracks("listener", 2024).isEmpty())
+    assertTrue(url.captured.query.split("&").contains("to=${now.epochSecond}"))
+    assertTrue(service.yearlyTopTracks("listener", 2025).isEmpty())
+    assertEquals(
+      502,
+      assertThrows(LastFmException::class.java) { service.yearlyTopTracks("listener", 2023) }.code,
+    )
+    verify(exactly = 2) { rest.getForObject(any<URI>(), Map::class.java) }
+  }
 
-    assertEquals(listOf(Song("a", "b")), result)
+  @Test
+  fun globalChartlistFetchesRankedPagesAndSkipsDuplicateSongs() {
+    val rest = mockk<RestTemplate>()
+    val service = service().also { it.rest = rest }
+    val calls = mutableListOf<URI>()
+    every { rest.getForObject(capture(calls), Map::class.java) } answers
+      {
+        val page = calls.size
+        val first = mapOf("name" to "One", "artist" to mapOf("name" to "A"))
+        val second = mapOf("name" to " Two ", "artist" to mapOf("name" to "B"))
+        mapOf(
+          "toptracks" to
+            mapOf(
+              "track" to if (page == 1) List(50) { first } else listOf(first, second),
+              "@attr" to mapOf("page" to page, "totalPages" to "2", "total" to "52"),
+            ),
+        )
+      }
+    val songs =
+      kotlinx.coroutines.runBlocking { service.globalChartlist(" login ", "test-session") }
+    assertEquals(listOf(Song("A", "One"), Song("B", "Two")), songs)
+    assertEquals(2, calls.size)
+    calls.forEachIndexed { index, uri ->
+      val query = uri.query.split("&").toSet()
+      assertTrue(
+        query.containsAll(
+          listOf(
+            "method=user.getTopTracks",
+            "period=overall",
+            "user=login",
+            "limit=50",
+            "page=${index + 1}",
+            "sk=test-session",
+          ),
+        ),
+      )
+      assertTrue(query.none { it.startsWith("from=") || it.startsWith("to=") })
+    }
+  }
+
+  @Test
+  fun globalChartlistStopsAfterSevenPagesAndDoesNotLookUpOtherSessions() {
+    val service = service()
+    val rest = mockk<RestTemplate>()
+    service.rest = rest
+    val calls = mutableListOf<URI>()
+    every { rest.getForObject(capture(calls), Map::class.java) } answers
+      {
+        mapOf(
+          "toptracks" to
+            mapOf(
+              "track" to
+                List(50) { index ->
+                  mapOf(
+                    "name" to "Track ${(calls.size - 1) * 50 + index + 1}",
+                    "artist" to mapOf("name" to "A"),
+                  )
+                },
+              "@attr" to mapOf("page" to calls.size, "totalPages" to 999),
+            ),
+        )
+      }
+    val songs = kotlinx.coroutines.runBlocking { service.globalChartlist("listener") }
+    assertEquals((1..350).map { "Track $it" }, songs.map { it.title })
+    assertEquals(7, calls.size)
+    assertTrue(calls.none { it.query.contains("sk=") })
+  }
+
+  @Test
+  fun emptyChartsAreSafeAndPartialChartsCannotReplaceExistingFavorites() {
+    val rest = mockk<RestTemplate>()
+    val service = service().also { it.rest = rest }
+    every { rest.getForObject(any<URI>(), Map::class.java) } returns
+      mapOf("toptracks" to mapOf("@attr" to mapOf("totalPages" to "0")))
+    assertTrue(kotlinx.coroutines.runBlocking { service.globalChartlist("listener") }.isEmpty())
+    every { rest.getForObject(any<URI>(), Map::class.java) } returns
+      mapOf(
+        "toptracks" to
+          mapOf(
+            "track" to List(50) { mapOf("name" to "One", "artist" to mapOf("name" to "A")) },
+            "@attr" to mapOf("page" to 1, "totalPages" to "2"),
+          ),
+      ) andThen
+      mapOf(
+        "toptracks" to
+          mapOf(
+            "track" to listOf(mapOf("name" to "Missing artist")),
+            "@attr" to mapOf("page" to 2, "totalPages" to "2"),
+          ),
+      )
+    assertEquals(
+      502,
+      assertThrows(LastFmException::class.java) {
+          kotlinx.coroutines.runBlocking { service.globalChartlist("listener") }
+        }
+        .code,
+    )
+  }
+
+  @Test
+  fun globalChartlistRejectsTruncatedPagesBeforeReturningAnyMatches() {
+    val rest = mockk<RestTemplate>()
+    val service = service().also { it.rest = rest }
+    val row = mapOf("name" to "One", "artist" to mapOf("name" to "A"))
+    val attributes =
+      listOf(
+        mapOf("page" to 1, "totalPages" to 2, "total" to 51),
+        mapOf("page" to 1, "totalPages" to 1, "total" to 2),
+        mapOf("page" to 1, "totalPages" to 0),
+        mapOf("page" to 2, "totalPages" to 1),
+      )
+    for (attrs in attributes) {
+      every { rest.getForObject(any<URI>(), Map::class.java) } returns
+        mapOf("toptracks" to mapOf("track" to row, "@attr" to attrs))
+      val failure =
+        assertThrows(LastFmException::class.java) {
+          kotlinx.coroutines.runBlocking { service.globalChartlist("listener") }
+        }
+      assertEquals(502, failure.code)
+    }
+    verify(exactly = attributes.size) { rest.getForObject(any<URI>(), Map::class.java) }
   }
 
   @Test

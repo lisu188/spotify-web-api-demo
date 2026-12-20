@@ -26,7 +26,7 @@ class ExceptionLoggingAdvice {
 
   @ExceptionHandler(LastFmException::class)
   fun handleLastFm(ex: LastFmException): ResponseEntity<Void> {
-    logger.warn("Last.fm exception {} {}", ex.code, ex.message)
+    logger.warn("Last.fm request failed with code {}", ex.code)
     return if (ex.code == 17) {
       ResponseEntity.status(HttpStatus.UNAUTHORIZED)
         .header(HttpHeaders.LOCATION, "/auth/lastfm")

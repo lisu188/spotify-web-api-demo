@@ -29,7 +29,11 @@ class JobsController(
   private val lastFmAuthenticationService: LastFmAuthenticationService,
   private val spotifyAuthenticationService: SpotifyAuthenticationService,
 ) {
-  data class StartRequest(val lastFmLogin: String, val playlistSize: Int? = null)
+  data class StartRequest(
+    val lastFmLogin: String,
+    val playlistSize: Int? = null,
+    val mostPlayed: Boolean = false,
+  )
 
   @PostMapping
   fun start(
@@ -56,12 +60,12 @@ class JobsController(
     }
 
     if (!lastFmAuthenticationService.isAuthorized(lastFmLogin, lastFmToken)) {
-      logger.warn("Rejecting yearly job for unauthorized Last.fm login={}", lastFmLogin)
+      logger.warn("Rejecting yearly job without Last.fm authorization")
       return lastFmAuthenticationRequired(lastFmLogin)
     }
 
     return startJob("yearly", clientId) {
-      jobService.startYearlyJob(clientId, lastFmLogin, lastFmToken)
+      jobService.startYearlyJob(clientId, lastFmLogin, lastFmToken, request.mostPlayed)
     }
   }
 
@@ -90,10 +94,7 @@ class JobsController(
     }
 
     if (!lastFmAuthenticationService.isAuthorized(lastFmLogin, lastFmToken)) {
-      logger.warn(
-        "Rejecting forgotten obsessions job for unauthorized Last.fm login={}",
-        lastFmLogin,
-      )
+      logger.warn("Rejecting forgotten obsessions job without Last.fm authorization")
       return lastFmAuthenticationRequired(lastFmLogin)
     }
 
@@ -128,8 +129,7 @@ class JobsController(
 
     if (!lastFmAuthenticationService.isAuthorized(lastFmLogin, lastFmToken)) {
       logger.warn(
-        "Rejecting private mood taxonomy job for unauthorized Last.fm login={} clientId={}",
-        lastFmLogin,
+        "Rejecting private mood taxonomy job without Last.fm authorization for clientId={}",
         clientId.asSafeClientIdForLogs(),
       )
       return lastFmAuthenticationRequired(lastFmLogin)

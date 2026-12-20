@@ -40,13 +40,12 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.withLock
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
-import org.springframework.boot.web.client.RestTemplateBuilder
+import org.springframework.boot.restclient.RestTemplateBuilder
 import org.springframework.http.HttpEntity
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.stereotype.Service
 import org.springframework.util.LinkedMultiValueMap
-import org.springframework.web.client.postForObject
 import org.springframework.web.util.UriComponentsBuilder
 
 @Service
@@ -115,22 +114,24 @@ class SpotifyAuthenticationService(
       return
     }
 
-    val existing = getAuthToken(clientId)
-    if (existing?.refresh_token == refreshToken) {
-      logger.debug("Refresh token already cached for clientId={}", clientId.asSafeClientIdForLogs())
-      return
-    }
+    sessionLocks.get(clientId).withLock {
+      // The configured token only bootstraps this session. Spotify can rotate it on each refresh.
+      val existing = getAuthTokenLocked(clientId)
+      if (!existing?.refresh_token.isNullOrBlank()) {
+        return
+      }
 
-    setAuthToken(
-      AuthToken(
-        access_token = existing?.access_token.orEmpty(),
-        token_type = existing?.token_type ?: "Bearer",
-        scope = existing?.scope ?: Spotify.SCOPES,
-        expires_in = existing?.expires_in ?: 0,
-        refresh_token = refreshToken,
-        clientId = clientId,
-      ),
-    )
+      setAuthToken(
+        AuthToken(
+          access_token = existing?.access_token.orEmpty(),
+          token_type = existing?.token_type ?: "Bearer",
+          scope = existing?.scope ?: Spotify.SCOPES,
+          expires_in = existing?.expires_in ?: 0,
+          refresh_token = refreshToken,
+          clientId = clientId,
+        ),
+      )
+    }
   }
 
   fun getAuthToken(clientId: String): AuthToken? =
@@ -176,7 +177,7 @@ class SpotifyAuthenticationService(
         add("grant_type", "refresh_token")
         add("refresh_token", refreshTokenValue)
       }
-    val tokenUrl = UriComponentsBuilder.fromHttpUrl(Spotify.TOKEN_URL).build().toUri()
+    val tokenUrl = UriComponentsBuilder.fromUriString(Spotify.TOKEN_URL).build().toUri()
     val entity = HttpEntity(body, headers)
 
     return try {
@@ -185,7 +186,7 @@ class SpotifyAuthenticationService(
           .withDefaultTimeouts()
           .basicAuthentication(Spotify.CLIENT_ID, Spotify.CLIENT_SECRET)
           .build()
-          .postForObject<AuthToken>(tokenUrl, entity)
+          .postForObject(tokenUrl, entity, AuthToken::class.java)
 
       if (authToken == null) {
         logger.warn(

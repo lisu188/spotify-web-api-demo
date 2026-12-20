@@ -16,4 +16,5 @@ data class JobStatus(
   val message: String,
   val redirectUrl: String? = null,
   val playlistIds: List<String> = emptyList(),
+  val playlistNames: List<String> = emptyList(),
 )

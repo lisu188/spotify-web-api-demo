@@ -12,9 +12,9 @@
 
 package com.lis.spotify.service
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.google.common.cache.Cache
-import com.google.common.cache.CacheBuilder
+import com.lis.spotify.MAX_SPOTIFY_SEARCHES
+import com.lis.spotify.boundedCache
 import com.lis.spotify.domain.SearchResult
 import com.lis.spotify.domain.Song
 import com.lis.spotify.domain.Track
@@ -46,6 +46,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import org.springframework.web.client.HttpStatusCodeException
 import org.springframework.web.client.ResourceAccessException
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 @Service
 class SpotifySearchService(
@@ -77,7 +78,7 @@ class SpotifySearchService(
   private val cacheHits = AtomicLong()
   private val combinedLookups = AtomicLong()
   private val lookupAttempts = AtomicLong()
-  internal var cacheTtl = configuredCacheTtl
+  private val cacheTtl = configuredCacheTtl
   internal var sleeper: SpotifySearchSleeper = SpotifySearchSleeper { millis ->
     Thread.sleep(millis)
   }
@@ -85,7 +86,7 @@ class SpotifySearchService(
   private val logger = LoggerFactory.getLogger(SpotifySearchService::class.java)
   private val mapper = jacksonObjectMapper()
   private val searchCache: Cache<String, StoredSpotifySearchCacheEntry> =
-    CacheBuilder.newBuilder().expireAfterWrite(1, TimeUnit.HOURS).build()
+    boundedCache(MAX_SPOTIFY_SEARCHES, cacheTtl)
 
   fun doSearch(song: Song, clientId: String): SearchResult? =
     runBlocking(Dispatchers.IO) { search(song, clientId) }
@@ -95,9 +96,11 @@ class SpotifySearchService(
     val query = buildQuery(song)
     val cacheKey = cacheKey(clientId, query)
     val now = clock.instant()
-    findMemoryCacheResult(cacheKey, now)?.let {
-      cacheHits.incrementAndGet()
-      return it
+    if (!cacheTtl.isZero) {
+      findMemoryCacheResult(cacheKey, now)?.let {
+        cacheHits.incrementAndGet()
+        return it
+      }
     }
 
     val pending = CompletableDeferred<SearchResult?>()
@@ -123,14 +126,14 @@ class SpotifySearchService(
         return cachedResult
       }
       val result = fetchSearchResult(query, clientId, cacheKey)
-      if (result != null) {
+      if (result != null && !cacheTtl.isZero) {
         val entry = createCacheEntry(cacheKey, clientId, query, result, clock.instant())
         searchCache.put(cacheKey, entry)
         // Followers can proceed immediately, even if the optional persistent store is slow.
         pending.complete(result)
         runInterruptible(Dispatchers.IO) { persistCacheEntry(entry) }
       } else {
-        pending.complete(null)
+        pending.complete(result)
       }
       return result
     } catch (ex: Throwable) {
@@ -144,12 +147,20 @@ class SpotifySearchService(
   }
 
   fun doSearch(values: List<Song>, clientId: String, progress: () -> Unit = {}): List<String> =
-    runBlocking(Dispatchers.IO) { searchTrackIds(values, clientId, progress) }
+    runBlocking(Dispatchers.IO) { matchTrackIds(values, clientId, progress, allowPartial = true) }
 
+  /** A failed lookup must not remove songs from a playlist that is being refreshed. */
   internal suspend fun searchTrackIds(
     values: List<Song>,
     clientId: String,
     progress: () -> Unit = {},
+  ): List<String> = matchTrackIds(values, clientId, progress, allowPartial = false)
+
+  private suspend fun matchTrackIds(
+    values: List<Song>,
+    clientId: String,
+    progress: () -> Unit,
+    allowPartial: Boolean,
   ): List<String> {
     val startedAt = System.nanoTime()
     return try {
@@ -165,6 +176,10 @@ class SpotifySearchService(
                 val song = values[index]
                 val result = search(song, clientId)
                 currentCoroutineContext().ensureActive()
+                // An empty successful search is a real miss. Null means the retries ran out.
+                check(allowPartial || result != null) {
+                  "Spotify track lookup failed after retries"
+                }
                 results[index] = selectClosestTrackId(song, result)
                 progress()
               }
@@ -203,6 +218,7 @@ class SpotifySearchService(
   }
 
   private fun findFreshCacheEntry(cacheKey: String, now: Instant): StoredSpotifySearchCacheEntry? {
+    if (cacheTtl.isZero) return null
     val memoryEntry = searchCache.getIfPresent(cacheKey)
     if (memoryEntry != null) {
       return memoryEntry.takeIf { it.isFresh(now) }
@@ -294,7 +310,7 @@ class SpotifySearchService(
         }
         if (statusCode >= 500) {
           logger.warn(
-            "Spotify search failed with status {} after {}/{} attempts for cache key {}, skipping track",
+            "Spotify search failed with status {} after {}/{} attempts for cache key {}",
             statusCode,
             attempt,
             SPOTIFY_SEARCH_ATTEMPTS,
@@ -318,7 +334,7 @@ class SpotifySearchService(
           continue
         }
         logger.warn(
-          "Spotify search network error after {}/{} attempts for cache key {}, skipping track",
+          "Spotify search network error after {}/{} attempts for cache key {}",
           attempt,
           SPOTIFY_SEARCH_ATTEMPTS,
           cacheKey,

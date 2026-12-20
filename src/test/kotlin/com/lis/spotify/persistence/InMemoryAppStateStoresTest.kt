@@ -1,5 +1,7 @@
 package com.lis.spotify.persistence
 
+import com.lis.spotify.MAX_RECENT_TRACKS_PAGES
+import com.lis.spotify.MAX_SPOTIFY_SEARCHES
 import com.lis.spotify.domain.JobState
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
@@ -9,6 +11,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class InMemoryAppStateStoresTest {
@@ -96,6 +99,34 @@ class InMemoryAppStateStoresTest {
     assertNull(sessionStore.findByLogin("login"))
     assertNull(sessionStore.findBySessionKey("session"))
     assertNull(refreshStore.getTopPlaylists())
+  }
+
+  @Test
+  fun memoryModeDoesNotKeepAnUnboundedSecondCopyOfLookupResults() {
+    val searches = InMemorySpotifySearchCacheStore()
+    val pages = InMemoryLastFmRecentTracksCacheStore()
+    val now = Instant.EPOCH
+    val expiry = now.plusSeconds(600)
+    val searchKeys = 0L..MAX_SPOTIFY_SEARCHES
+    val pageKeys = 0L..MAX_RECENT_TRACKS_PAGES
+
+    for (key in searchKeys) {
+      searches.save(
+        StoredSpotifySearchCacheEntry(key.toString(), "cid", "query", "{}", now, expiry),
+      )
+    }
+    for (key in pageKeys) {
+      pages.save(
+        StoredLastFmRecentTracksPage(key.toString(), "login", 0L, 1L, 1, null, "{}", now, expiry),
+      )
+    }
+
+    assertTrue(
+      searchKeys.count { searches.findByKey(it.toString()) != null } <= MAX_SPOTIFY_SEARCHES,
+    )
+    assertTrue(pageKeys.count { pages.findByKey(it.toString()) != null } <= MAX_RECENT_TRACKS_PAGES)
+    assertNotNull(searches.findByKey(searchKeys.last.toString()))
+    assertNotNull(pages.findByKey(pageKeys.last.toString()))
   }
 
   @Test

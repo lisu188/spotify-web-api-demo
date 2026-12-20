@@ -8,6 +8,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.spyk
 import io.mockk.verify
+import java.time.Instant
 import java.util.concurrent.RejectedExecutionException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
@@ -31,7 +32,7 @@ class JobServiceTest {
       }
     val scheduler = mockk<TaskScheduler>()
     val rejection = RejectedExecutionException("Executor is shutting down")
-    every { scheduler.schedule(any<Runnable>(), any<java.util.Date>()) } throws rejection
+    every { scheduler.schedule(any<Runnable>(), any<Instant>()) } throws rejection
     val service = JobService(playlistService, mockk(relaxed = true), jobStatusStore, scheduler)
 
     val thrown =
@@ -48,10 +49,9 @@ class JobServiceTest {
     assertEquals("login", failed.lastFmLogin)
     assertEquals(queued.captured.createdAt, failed.createdAt)
     assertEquals(queued.captured.expiresAt, failed.expiresAt)
-    verify(exactly = 0) { playlistService.updateYearlyPlaylists(any(), any(), any(), any()) }
+    verify(exactly = 0) { playlistService.updateYearlyPlaylists(any(), any(), any(), any(), any()) }
     val retry = slot<Runnable>()
-    every { scheduler.schedule(capture(retry), any<java.util.Date>()) } returns
-      mockk(relaxed = true)
+    every { scheduler.schedule(capture(retry), any<Instant>()) } returns mockk(relaxed = true)
 
     val retryId = service.startYearlyJob("client", "login")
     assertNotEquals(failed.jobId, retryId)
@@ -63,7 +63,9 @@ class JobServiceTest {
 
     assertEquals(JobState.COMPLETED, service.getJobStatus(retryId)?.state)
     assertEquals(JobState.FAILED, service.getJobStatus(failed.jobId)?.state)
-    verify(exactly = 1) { playlistService.updateYearlyPlaylists("client", "login", null, any()) }
+    verify(exactly = 1) {
+      playlistService.updateYearlyPlaylists("client", "login", null, false, any())
+    }
   }
 
   @Test
@@ -80,7 +82,7 @@ class JobServiceTest {
     every { jobStatusStore.save(match { it.state == JobState.FAILED }) } throws persistenceFailure
     val scheduler = mockk<TaskScheduler>()
     val rejection = RejectedExecutionException("Executor is shutting down")
-    every { scheduler.schedule(any<Runnable>(), any<java.util.Date>()) } throws rejection
+    every { scheduler.schedule(any<Runnable>(), any<Instant>()) } throws rejection
     val service = JobService(playlistService, mockk(relaxed = true), jobStatusStore, scheduler)
 
     val thrown =
@@ -91,11 +93,10 @@ class JobServiceTest {
     assertSame(rejection, thrown)
     assertEquals(listOf(persistenceFailure), thrown.suppressed.toList())
     assertEquals(JobState.QUEUED, jobStatusStore.findById(queued.captured.jobId)?.state)
-    every { scheduler.schedule(any<Runnable>(), any<java.util.Date>()) } returns
-      mockk(relaxed = true)
+    every { scheduler.schedule(any<Runnable>(), any<Instant>()) } returns mockk(relaxed = true)
     val retryId = service.startYearlyJob("client", "login")
     assertEquals(JobState.QUEUED, service.getJobStatus(retryId)?.state)
-    verify(exactly = 0) { playlistService.updateYearlyPlaylists(any(), any(), any(), any()) }
+    verify(exactly = 0) { playlistService.updateYearlyPlaylists(any(), any(), any(), any(), any()) }
   }
 
   @Test
@@ -106,7 +107,7 @@ class JobServiceTest {
     every { jobStatusStore.findById(any()) } throws persistenceFailure
     val scheduler = mockk<TaskScheduler>()
     val rejection = RejectedExecutionException("Executor is shutting down")
-    every { scheduler.schedule(any<Runnable>(), any<java.util.Date>()) } throws rejection
+    every { scheduler.schedule(any<Runnable>(), any<Instant>()) } throws rejection
     val service = JobService(playlistService, mockk(relaxed = true), jobStatusStore, scheduler)
 
     val thrown =
@@ -117,11 +118,10 @@ class JobServiceTest {
     assertSame(rejection, thrown)
     assertEquals(listOf(persistenceFailure), thrown.suppressed.toList())
     every { jobStatusStore.findById(any()) } answers { callOriginal() }
-    every { scheduler.schedule(any<Runnable>(), any<java.util.Date>()) } returns
-      mockk(relaxed = true)
+    every { scheduler.schedule(any<Runnable>(), any<Instant>()) } returns mockk(relaxed = true)
     val retryId = service.startYearlyJob("client", "login")
     assertEquals(JobState.QUEUED, service.getJobStatus(retryId)?.state)
-    verify(exactly = 0) { playlistService.updateYearlyPlaylists(any(), any(), any(), any()) }
+    verify(exactly = 0) { playlistService.updateYearlyPlaylists(any(), any(), any(), any(), any()) }
   }
 
   @Test
@@ -139,10 +139,9 @@ class JobServiceTest {
     assertSame(persistenceFailure, thrown)
     assertTrue(thrown.suppressed.isEmpty())
     verify(exactly = 0) { jobStatusStore.save(match { it.state == JobState.FAILED }) }
-    verify(exactly = 0) { scheduler.schedule(any<Runnable>(), any<java.util.Date>()) }
+    verify(exactly = 0) { scheduler.schedule(any<Runnable>(), any<Instant>()) }
     every { jobStatusStore.save(any()) } answers { callOriginal() }
-    every { scheduler.schedule(any<Runnable>(), any<java.util.Date>()) } returns
-      mockk(relaxed = true)
+    every { scheduler.schedule(any<Runnable>(), any<Instant>()) } returns mockk(relaxed = true)
     val retryId = service.startYearlyJob("client", "login")
     assertEquals(JobState.QUEUED, service.getJobStatus(retryId)?.state)
   }
@@ -154,12 +153,11 @@ class JobServiceTest {
     val saved = slot<StoredJobStatus>()
     every { jobStatusStore.save(capture(saved)) } answers { callOriginal() }
     val scheduler = mockk<TaskScheduler>()
-    every { scheduler.schedule(any<Runnable>(), any<java.util.Date>()) } returns
-      mockk(relaxed = true)
+    every { scheduler.schedule(any<Runnable>(), any<Instant>()) } returns mockk(relaxed = true)
     val service = JobService(playlistService, mockk(relaxed = true), jobStatusStore, scheduler)
     repeat(24) { service.startYearlyJob("active-$it", "login") }
     val rejection = RejectedExecutionException("Failure after task execution")
-    every { scheduler.schedule(any<Runnable>(), any<java.util.Date>()) } answers
+    every { scheduler.schedule(any<Runnable>(), any<Instant>()) } answers
       {
         firstArg<Runnable>().run()
         throw rejection
@@ -172,13 +170,14 @@ class JobServiceTest {
 
     assertSame(rejection, thrown)
     assertEquals(JobState.COMPLETED, jobStatusStore.findById(saved.captured.jobId)?.state)
-    every { scheduler.schedule(any<Runnable>(), any<java.util.Date>()) } returns
-      mockk(relaxed = true)
+    every { scheduler.schedule(any<Runnable>(), any<Instant>()) } returns mockk(relaxed = true)
     service.startYearlyJob("last-slot", "login")
     assertThrows(JobLimitExceededException::class.java) {
       service.startYearlyJob("over-limit", "login")
     }
-    verify(exactly = 1) { playlistService.updateYearlyPlaylists("completed", "login", null, any()) }
+    verify(exactly = 1) {
+      playlistService.updateYearlyPlaylists("completed", "login", null, false, any())
+    }
   }
 
   @Test
@@ -188,7 +187,7 @@ class JobServiceTest {
     val jobStatusStore = InMemoryJobStatusStore()
     val scheduler = mockk<TaskScheduler>()
     val runnable = slot<Runnable>()
-    every { scheduler.schedule(capture(runnable), any<java.util.Date>()) } answers
+    every { scheduler.schedule(capture(runnable), any<Instant>()) } answers
       {
         runnable.captured.run()
         mockk(relaxed = true)
@@ -197,7 +196,7 @@ class JobServiceTest {
 
     val jobId = service.startYearlyJob("c", "l")
 
-    verify { playlistService.updateYearlyPlaylists("c", "l", null, any()) }
+    verify { playlistService.updateYearlyPlaylists("c", "l", null, false, any()) }
     val status = service.getJobStatus(jobId)
     assertNotNull(status)
     assertEquals(JobState.COMPLETED, status?.state)
@@ -210,8 +209,7 @@ class JobServiceTest {
     val privateMoodTaxonomyService = mockk<PrivateMoodTaxonomyService>(relaxed = true)
     val jobStatusStore = InMemoryJobStatusStore()
     val scheduler = mockk<TaskScheduler>()
-    every { scheduler.schedule(any<Runnable>(), any<java.util.Date>()) } returns
-      mockk(relaxed = true)
+    every { scheduler.schedule(any<Runnable>(), any<Instant>()) } returns mockk(relaxed = true)
     val service = JobService(playlistService, privateMoodTaxonomyService, jobStatusStore, scheduler)
 
     service.startYearlyJob("c", "login")
@@ -228,18 +226,18 @@ class JobServiceTest {
     val jobStatusStore = InMemoryJobStatusStore()
     val scheduler = mockk<TaskScheduler>()
     val runnable = slot<Runnable>()
-    every { scheduler.schedule(capture(runnable), any<java.util.Date>()) } answers
+    every { scheduler.schedule(capture(runnable), any<Instant>()) } answers
       {
         runnable.captured.run()
         mockk(relaxed = true)
       }
-    every { playlistService.updateYearlyPlaylists(any(), any(), null, any()) } throws
+    every { playlistService.updateYearlyPlaylists(any(), any(), null, false, any()) } throws
       AuthenticationRequiredException("LASTFM")
     val service = JobService(playlistService, privateMoodTaxonomyService, jobStatusStore, scheduler)
 
     val jobId = service.startYearlyJob("c", "last fm")
 
-    verify { playlistService.updateYearlyPlaylists("c", "last fm", null, any()) }
+    verify { playlistService.updateYearlyPlaylists("c", "last fm", null, false, any()) }
     val status = service.getJobStatus(jobId)
     assertEquals(JobState.FAILED, status?.state)
     assertEquals("Last.fm authentication required", status?.message)
@@ -253,12 +251,12 @@ class JobServiceTest {
     val jobStatusStore = InMemoryJobStatusStore()
     val scheduler = mockk<TaskScheduler>()
     val runnable = slot<Runnable>()
-    every { scheduler.schedule(capture(runnable), any<java.util.Date>()) } answers
+    every { scheduler.schedule(capture(runnable), any<Instant>()) } answers
       {
         runnable.captured.run()
         mockk(relaxed = true)
       }
-    every { playlistService.updateYearlyPlaylists(any(), any(), null, any()) } throws
+    every { playlistService.updateYearlyPlaylists(any(), any(), null, false, any()) } throws
       AuthenticationRequiredException("SPOTIFY")
     val service = JobService(playlistService, privateMoodTaxonomyService, jobStatusStore, scheduler)
 
@@ -277,7 +275,7 @@ class JobServiceTest {
     val jobStatusStore = InMemoryJobStatusStore()
     val scheduler = mockk<TaskScheduler>()
     val runnable = slot<Runnable>()
-    every { scheduler.schedule(capture(runnable), any<java.util.Date>()) } answers
+    every { scheduler.schedule(capture(runnable), any<Instant>()) } answers
       {
         runnable.captured.run()
         mockk(relaxed = true)
@@ -300,7 +298,7 @@ class JobServiceTest {
     val jobStatusStore = InMemoryJobStatusStore()
     val scheduler = mockk<TaskScheduler>()
     val runnable = slot<Runnable>()
-    every { scheduler.schedule(capture(runnable), any<java.util.Date>()) } answers
+    every { scheduler.schedule(capture(runnable), any<Instant>()) } answers
       {
         runnable.captured.run()
         mockk(relaxed = true)
@@ -324,7 +322,7 @@ class JobServiceTest {
     val jobStatusStore = InMemoryJobStatusStore()
     val scheduler = mockk<TaskScheduler>()
     val runnable = slot<Runnable>()
-    every { scheduler.schedule(capture(runnable), any<java.util.Date>()) } answers
+    every { scheduler.schedule(capture(runnable), any<Instant>()) } answers
       {
         runnable.captured.run()
         mockk(relaxed = true)
@@ -347,7 +345,7 @@ class JobServiceTest {
     val jobStatusStore = InMemoryJobStatusStore()
     val scheduler = mockk<TaskScheduler>()
     val runnable = slot<Runnable>()
-    every { scheduler.schedule(capture(runnable), any<java.util.Date>()) } answers
+    every { scheduler.schedule(capture(runnable), any<Instant>()) } answers
       {
         runnable.captured.run()
         mockk(relaxed = true)
@@ -394,7 +392,7 @@ class JobServiceTest {
     val jobStatusStore = InMemoryJobStatusStore()
     val scheduler = mockk<TaskScheduler>()
     val runnable = slot<Runnable>()
-    every { scheduler.schedule(capture(runnable), any<java.util.Date>()) } answers
+    every { scheduler.schedule(capture(runnable), any<Instant>()) } answers
       {
         runnable.captured.run()
         mockk(relaxed = true)

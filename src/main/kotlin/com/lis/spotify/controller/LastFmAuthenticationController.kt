@@ -130,7 +130,7 @@ class LastFmAuthenticationController(private val lastFmAuthService: LastFmAuthen
         response.addCookie(createCookie(LAST_FM_TOKEN_COOKIE, key, request, httpOnly = true))
         response.addCookie(createCookie(LAST_FM_LOGIN_COOKIE, login, request, httpOnly = false))
         lastFmAuthService.setSession(login, key)
-        logger.info("Successfully authenticated Last.fm user {}", login)
+        logger.info("Last.fm authentication succeeded")
         "redirect:/"
       } else {
         // No usable session key/login was resolved, so do not present this as a success.

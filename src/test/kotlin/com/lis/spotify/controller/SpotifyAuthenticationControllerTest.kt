@@ -13,7 +13,7 @@ import jakarta.servlet.http.HttpServletResponse
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
-import org.springframework.boot.web.client.RestTemplateBuilder
+import org.springframework.boot.restclient.RestTemplateBuilder
 import org.springframework.core.ParameterizedTypeReference
 import org.springframework.http.HttpEntity
 import org.springframework.http.HttpHeaders
@@ -177,6 +177,26 @@ class SpotifyAuthenticationControllerTest {
     assertEquals("redirect:/?auth=failed", result)
     verify(exactly = 0) { spotifyService.setAuthToken(any()) }
     verify(exactly = 0) { response.addCookie(match { it.name == "clientId" }) }
+  }
+
+  @Test
+  fun emptyTokenResponseDoesNotCreateASession() {
+    val request = org.springframework.mock.web.MockHttpServletRequest()
+    request.setCookies(Cookie("spotifyAuthState", "expected"))
+    val response = org.springframework.mock.web.MockHttpServletResponse()
+    every { builder.basicAuthentication(any(), any()) } returns builder
+    every { builder.build() } returns restTemplate
+    every {
+      restTemplate.postForObject<AuthToken>(Spotify.TOKEN_URL, any(), AuthToken::class.java)
+    } returns null
+
+    val result = controller.callback(request, "code", "expected", response)
+
+    assertEquals("redirect:/?auth=failed", result)
+    assertEquals(0, response.getCookie("spotifyAuthState")?.maxAge)
+    assertNull(response.getCookie("clientId"))
+    verify(exactly = 0) { spotifyService.createSessionId() }
+    verify(exactly = 0) { spotifyService.setAuthToken(any()) }
   }
 
   @Test

@@ -1,13 +1,11 @@
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
-val kotlinVersion = "2.4.21"
 val javaVersion = (project.findProperty("javaVersion") as String?)?.toInt() ?: 21
 
 plugins {
-  id("org.springframework.boot") version "3.5.3"
-  id("org.jetbrains.kotlin.jvm") version "2.4.21"
-  id("org.jetbrains.kotlin.plugin.spring") version "2.4.21"
-  id("org.jetbrains.kotlin.plugin.jpa") version "2.4.21"
+  id("org.springframework.boot") version "4.1.2"
+  alias(libs.plugins.kotlin.jvm)
+  alias(libs.plugins.kotlin.spring)
   id("io.spring.dependency-management") version "1.1.7"
   // Apply the ktfmt plugin
   id("com.ncorti.ktfmt.gradle") version "0.28.0"
@@ -23,32 +21,34 @@ java {
   toolchain { languageVersion.set(JavaLanguageVersion.of(javaVersion)) }
 }
 
+// Let Spring Boot manage the Jupiter API, engine and platform launcher through one BOM.
+extra["junit-jupiter.version"] = "6.1.3"
+
 repositories { mavenCentral() }
 
 dependencies {
-  implementation(platform("com.google.cloud:libraries-bom:26.95.0"))
-  implementation("org.springframework.boot:spring-boot-starter-web")
+  implementation(platform("com.google.cloud:libraries-bom:26.96.0"))
+  implementation("org.springframework.boot:spring-boot-starter-webmvc")
+  implementation("org.springframework.boot:spring-boot-starter-restclient")
   implementation("org.springframework.boot:spring-boot-starter-actuator")
   implementation("com.google.cloud:google-cloud-firestore")
-  implementation("org.jetbrains.kotlin:kotlin-stdlib:$kotlinVersion")
-  implementation("org.jetbrains.kotlin:kotlin-reflect:$kotlinVersion")
+  implementation(libs.kotlin.stdlib)
+  implementation(libs.kotlin.reflect)
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
-  implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
+  implementation("tools.jackson.module:jackson-module-kotlin")
   implementation("org.jsoup:jsoup:1.24.1")
   implementation("com.google.guava:guava:33.8.0-jre")
   implementation("org.apache.httpcomponents.client5:httpclient5")
-  implementation("org.springframework.retry:spring-retry")
+  implementation("org.springframework.retry:spring-retry:2.0.13")
 
-  testImplementation("org.springframework.boot:spring-boot-starter-test")
-  testImplementation("org.jetbrains.kotlin:kotlin-test")
+  testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
+  testImplementation("org.springframework.boot:spring-boot-resttestclient")
+  testImplementation(libs.kotlin.test)
   testImplementation("io.mockk:mockk:1.14.13")
   testImplementation("org.htmlunit:htmlunit")
-  testImplementation(enforcedPlatform("org.junit:junit-bom:6.1.3"))
-  testImplementation("org.junit.jupiter:junit-jupiter-api")
   testImplementation("org.testcontainers:junit-jupiter:1.21.4")
   testImplementation("com.github.tomakehurst:wiremock-standalone:3.0.1")
   testImplementation("javax.servlet:javax.servlet-api:4.0.1")
-  testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine")
   testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
@@ -62,6 +62,7 @@ tasks.withType<KotlinCompile> {
 tasks.withType<Test> {
   useJUnitPlatform()
   systemProperty("app.state-store.mode", "memory")
+  systemProperty("spotify.top-playlists.refresh-enabled", "false")
   systemProperty("BASE_URL", "http://localhost")
   systemProperty("SPOTIFY_CLIENT_ID", "id")
   systemProperty("SPOTIFY_CLIENT_SECRET", "secret")

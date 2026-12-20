@@ -41,11 +41,13 @@
         byId('bandPlaylist').disabled = blocked || bands().length < 2 || bands().length > 20;
         byId('bandNames').disabled = blocked;
         byId('lastFmId').disabled = blocked || !lastFmConfigured;
+        byId('yearlySelection').disabled = blocked || !lastFmConfigured;
         byId('retryProfile').disabled = blocked || !lastFmConfigured;
         Object.values(jobKinds).forEach((kind) => {
             byId(kind.button).disabled = blocked || !lastFmConfigured || !verifiedUsername || verifiedUsername !== byId('lastFmId').value.trim();
         });
         byId('disconnectSpotify').disabled = sessionBusy || actionBusy || !!activeJob;
+        byId('reconnectSpotify').hidden = blocked || !spotifyConfigured;
     }
 
     function connection(state, title, message) {
@@ -59,7 +61,15 @@
         updateControls();
     }
 
+    function clearResults() {
+        byId('lastfmProgress').hidden = true;
+        byId('resultsSection').hidden = true;
+        byId('resultsCount').textContent = '';
+        document.querySelectorAll('.results-grid').forEach((element) => element.replaceChildren());
+    }
+
     function expireSession() {
+        clearResults();
         authenticated = false;
         verifiedUsername = '';
         verificationVersion++;
@@ -159,8 +169,9 @@
             clearTimeout(verificationTimer);
             clearSavedJob();
             byId('lastFmId').value = '';
-            byId('resultsSection').hidden = true;
-            document.querySelectorAll('.results-grid').forEach((element) => element.replaceChildren());
+            byId('yearlySelection').value = 'recent';
+            try { sessionStorage.removeItem('replayYearlySelection'); } catch { /* Optional preference. */ }
+            clearResults();
             ['spotifyStatus', 'bandStatus', 'lastfmStatus', 'authStatus'].forEach((id) => status(id, ''));
             status('usernameHint', 'Use a profile with a public listening history.');
             connection('disconnected', 'Spotify disconnected', 'Your playlists are still in your library. Connect again whenever you are ready.');
@@ -176,8 +187,12 @@
     function renderPlaylists(target, ids, title, labels = []) {
         if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string' && /^[a-zA-Z0-9]{1,100}$/.test(id))) throw new Error('The playlist response could not be read. Check your library before trying again.');
         const fragment = document.createDocumentFragment();
-        [...new Set(ids)].forEach((id, index) => {
-            const name = labels.length === ids.length ? labels[index] : title + (ids.length > 1 ? ' ' + (index + 1) : '');
+        const named = Array.isArray(labels) && labels.length === ids.length && labels.every((label) => typeof label === 'string' && label.trim());
+        const seen = new Set();
+        ids.forEach((id, index) => {
+            if (seen.has(id)) return;
+            seen.add(id);
+            const name = named ? labels[index] : title + (ids.length > 1 ? ' ' + seen.size : '');
             const card = document.createElement('article');
             card.className = 'result-card';
             const heading = document.createElement('h3');
@@ -198,7 +213,9 @@
             fragment.append(card);
         });
         byId(target).replaceChildren(fragment);
-        byId('resultsSection').hidden = !document.querySelector('.results-grid iframe');
+        const count = document.querySelectorAll('.results-grid iframe').length;
+        byId('resultsCount').textContent = count + (count === 1 ? ' PLAYLIST' : ' PLAYLISTS');
+        byId('resultsSection').hidden = count === 0;
     }
 
     async function buildImmediate(button, path, target, statusId, title, body, labels) {
@@ -212,7 +229,11 @@
             const ids = button === 'bandPlaylist' ? [result] : result;
             renderPlaylists(target, ids, title, labels);
             status(statusId, ids.length ? 'Your playlists are ready. Find them below or in your Spotify library.' : 'No playlists were created. Listen to more music on Spotify, then try again.', ids.length ? 'success' : 'info');
-            if (ids.length) byId('results-heading').focus({ preventScroll: true });
+            if (ids.length) {
+                byId('results-heading').focus({ preventScroll: true });
+                const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+                byId('resultsSection').scrollIntoView({ behavior, block: 'start' });
+            }
         } catch (error) { status(statusId, error.message, 'error'); }
         finally { actionBusy = false; busyButton(button, false); updateControls(); }
     }
@@ -261,6 +282,13 @@
             }
         }, 400);
     }
+    // Keep the user's choice across the Last.fm sign-in redirect in this tab.
+    try {
+        if (sessionStorage.getItem('replayYearlySelection') === 'mostPlayed') byId('yearlySelection').value = 'mostPlayed';
+    } catch { /* Storage may be blocked. */ }
+    byId('yearlySelection').addEventListener('change', (event) => {
+        try { sessionStorage.setItem('replayYearlySelection', event.target.value); } catch { /* Optional preference. */ }
+    });
     byId('lastFmId').addEventListener('input', verifyUsername);
     byId('retryProfile').addEventListener('click', verifyUsername);
 
@@ -272,15 +300,32 @@
             if (!saved || !Object.hasOwn(jobKinds, saved.kind) || !/^[a-zA-Z0-9-]{1,100}$/.test(saved.id)) return;
             activeJob = { id: saved.id, kind: saved.kind };
             updateControls();
+            waitForProgress();
             status('lastfmStatus', 'Checking the playlist build from your previous visit…');
             pollJob();
         } catch { clearSavedJob(); }
     }
 
+    function waitForProgress() {
+        byId('lastfmProgress').hidden = false;
+        const bar = byId('lastfmProgressBar');
+        bar.removeAttribute('aria-valuenow');
+        bar.removeAttribute('data-state');
+        bar.firstElementChild.style.removeProperty('width');
+        bar.classList.add('is-indeterminate');
+        byId('progressValue').textContent = '';
+        byId('progressLabel').textContent = 'Waiting for the first update…';
+    }
+
     function renderProgress(job) {
+        if (job.progressPercent == null && (job.state === 'QUEUED' || job.state === 'RUNNING')) {
+            waitForProgress();
+            return;
+        }
         if (!Number.isFinite(job.progressPercent)) throw new Error('The job progress could not be read.');
         const percentage = Math.round(Math.max(0, Math.min(100, job.progressPercent)));
         byId('lastfmProgress').hidden = false;
+        byId('lastfmProgressBar').classList.remove('is-indeterminate');
         byId('lastfmProgressBar').setAttribute('aria-valuenow', String(percentage));
         byId('lastfmProgressBar').dataset.state = job.state;
         byId('lastfmProgressBar').firstElementChild.style.width = percentage + '%';
@@ -331,8 +376,11 @@
             } else {
                 if (job.state === 'COMPLETED') {
                     const kind = jobKinds[currentJob.kind];
-                    renderPlaylists(kind.target, job.playlistIds || [], kind.title, kind.labels);
-                    if (!job.playlistIds?.length && currentJob.kind === 'yearly') status('lastfmStatus', (job.message || 'Yearly playlist build completed.') + ' Find any updated playlists in your Spotify library.', 'success');
+                    const labels = currentJob.kind === 'yearly' ? job.playlistNames : kind.labels;
+                    renderPlaylists(kind.target, job.playlistIds || [], kind.title, labels);
+                    if (!job.playlistIds?.length && currentJob.kind === 'yearly' && !job.message) {
+                        status('lastfmStatus', 'No playlists to display. Check your Spotify library for previous builds.', 'info');
+                    }
                 }
                 finishJob();
             }
@@ -340,6 +388,7 @@
             if (activeJob !== currentJob) return;
             if (error.status === 404) {
                 finishJob();
+                byId('lastfmProgress').hidden = true;
                 status('lastfmStatus', 'This build is no longer available. Check your Spotify library before starting another build.', 'error');
                 return;
             }
@@ -354,21 +403,27 @@
     }
 
     Object.entries(jobKinds).forEach(([name, kind]) => {
-        byId(kind.button).addEventListener('click', async () => {
+        const yearly = name === 'yearly';
+        const control = byId(yearly ? 'lastFmForm' : kind.button);
+        control.addEventListener(yearly ? 'submit' : 'click', async (event) => {
+            event.preventDefault();
             if (byId(kind.button).disabled) return;
             actionBusy = true;
             busyButton(kind.button, true);
             updateControls();
-            byId('lastfmProgress').hidden = true;
+            waitForProgress();
             status('lastfmStatus', 'Starting your playlist build…');
             try {
-                const job = await request(kind.path, { method: 'POST', body: { lastFmLogin: verifiedUsername }, allowLastFmAuth: true });
+                const body = { lastFmLogin: verifiedUsername };
+                if (yearly && byId('yearlySelection').value === 'mostPlayed') body.mostPlayed = true;
+                const job = await request(kind.path, { method: 'POST', body, allowLastFmAuth: true });
                 if (!job || typeof job.jobId !== 'string' || !/^[a-zA-Z0-9-]{1,100}$/.test(job.jobId)) throw new Error('The build response could not be read. Check your library before trying again.');
                 activeJob = { id: job.jobId, kind: name };
                 pollFailures = 0;
                 saveJob();
                 pollJob();
             } catch (error) {
+                byId('lastfmProgress').hidden = true;
                 if (error.authUrl) redirectToLastFm(error.authUrl);
                 else status('lastfmStatus', error.message, 'error');
                 busyButton(kind.button, false);

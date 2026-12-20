@@ -9,10 +9,12 @@ import com.lis.spotify.domain.Track
 import com.lis.spotify.persistence.InMemorySpotifySearchCacheStore
 import com.lis.spotify.persistence.SpotifySearchCacheStore
 import com.lis.spotify.persistence.StoredSpotifySearchCacheEntry
+import io.mockk.Called
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -35,6 +37,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.http.HttpHeaders
@@ -136,6 +139,22 @@ class SpotifySearchServiceTest {
     service.doSearch(song, "cid2")
 
     coVerify(exactly = 2) { rest.doRequestSuspending(any(), any(), any<() -> Any>()) }
+  }
+
+  @Test
+  fun zeroTtlBypassesBothSearchCachesWithoutDroppingResults() {
+    val rest = restService()
+    val store = mockk<SpotifySearchCacheStore>()
+    val service =
+      SpotifySearchService(rest, store, fixedClock(), configuredCacheTtl = Duration.ZERO)
+    val result = SearchResult(SearchResultInternal(emptyList()))
+    coEvery { rest.doRequestSuspending(any(), any(), any<() -> Any>()) } returns result
+
+    repeat(2) { assertEquals(result, service.doSearch(Song("artist", "title"), "cid")) }
+
+    coVerify(exactly = 2) { rest.doRequestSuspending(any(), any(), any<() -> Any>()) }
+    verify(exactly = 0) { store.findByKey(any()) }
+    verify(exactly = 0) { store.save(any()) }
   }
 
   @Test
@@ -353,6 +372,40 @@ class SpotifySearchServiceTest {
       sleepCalls,
     )
     coVerify(exactly = 3) { rest.doRequestSuspending(any(), any(), any<() -> Any>()) }
+  }
+
+  @Test
+  fun failedSearchAfterAnEarlierMatchLeavesTheAllTimePlaylistUntouched() {
+    val rest = restService()
+    val search = SpotifySearchService(rest, InMemorySpotifySearchCacheStore(), fixedClock(), 1)
+    search.sleeper = SpotifySearchSleeper {}
+    coEvery { rest.doRequestSuspending(any(), any(), any<() -> Any>()) } returns
+      matchingResults(1..1) andThenThrows
+      ResourceAccessException("timeout")
+    val charts = mockk<LastFmService>()
+    every { charts.yearlyChartlist("cid", 2024, "login", 250) } returns emptyList()
+    coEvery { charts.globalChartlist("login", null) } returns
+      listOf(Song("artist-1", "title-1"), Song("artist-2", "title-2"))
+    val playlists = mockk<SpotifyPlaylistService>()
+    val yearly =
+      SpotifyTopPlaylistsService(playlists, mockk(), charts, search).apply {
+        firstSupportedYear = 2024
+        currentYearProvider = { 2024 }
+      }
+    assertThrows(IllegalStateException::class.java) { yearly.updateYearlyPlaylists("cid", "login") }
+    coVerify(exactly = 4) { rest.doRequestSuspending(any(), any(), any<() -> Any>()) }
+    verify { playlists wasNot Called }
+  }
+
+  @Test
+  fun playlistMatchingStillAcceptsSuccessfulSearchesWithoutResults() {
+    val rest = restService()
+    val search = SpotifySearchService(rest, InMemorySpotifySearchCacheStore(), fixedClock(), 1)
+    coEvery { rest.doRequestSuspending(any(), any(), any<() -> Any>()) } returns
+      matchingResults(1..1) andThen
+      SearchResult(SearchResultInternal(emptyList()))
+    val songs = listOf(Song("artist-1", "title-1"), Song("unknown", "unknown"))
+    assertEquals(listOf("1"), runBlocking { search.searchTrackIds(songs, "cid") })
   }
 
   @Test
