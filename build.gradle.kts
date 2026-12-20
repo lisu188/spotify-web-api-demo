@@ -26,7 +26,7 @@ java {
 repositories { mavenCentral() }
 
 dependencies {
-  implementation(platform("com.google.cloud:libraries-bom:26.93.0"))
+  implementation(platform("com.google.cloud:libraries-bom:26.95.0"))
   implementation("org.springframework.boot:spring-boot-starter-web")
   implementation("org.springframework.boot:spring-boot-starter-actuator")
   implementation("com.google.cloud:google-cloud-firestore")
@@ -41,7 +41,7 @@ dependencies {
 
   testImplementation("org.springframework.boot:spring-boot-starter-test")
   testImplementation("org.jetbrains.kotlin:kotlin-test")
-  testImplementation("io.mockk:mockk:1.14.12")
+  testImplementation("io.mockk:mockk:1.14.13")
   testImplementation("org.htmlunit:htmlunit")
   testImplementation(enforcedPlatform("org.junit:junit-bom:6.1.3"))
   testImplementation("org.junit.jupiter:junit-jupiter-api")
