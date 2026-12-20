@@ -121,7 +121,7 @@ class JobsControllerTest {
 
     assertEquals(HttpStatus.UNAUTHORIZED, resp.statusCode)
     assertEquals("/auth/lastfm?lastFmLogin=victim", resp.headers.location.toString())
-    verify(exactly = 0) { service.startYearlyJob(any(), any(), any()) }
+    verify(exactly = 0) { service.startYearlyJob(any(), any(), any(), any()) }
   }
 
   @Test

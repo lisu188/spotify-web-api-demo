@@ -10,7 +10,7 @@ import java.time.Clock
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import org.slf4j.LoggerFactory
-import org.springframework.boot.web.client.RestTemplateBuilder
+import org.springframework.boot.restclient.RestTemplateBuilder
 import org.springframework.http.HttpEntity
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
@@ -86,11 +86,11 @@ class LastFmAuthenticationService(
   fun getAuthorizationUrl(state: String? = null): String {
     logger.debug("getAuthorizationUrl() called")
     val callbackUrl =
-      UriComponentsBuilder.fromHttpUrl(LastFm.CALLBACK_URL)
+      UriComponentsBuilder.fromUriString(LastFm.CALLBACK_URL)
         .apply { state?.takeIf { it.isNotBlank() }?.let { queryParam("state", it) } }
         .build()
         .toUriString()
-    return UriComponentsBuilder.fromHttpUrl(LastFm.AUTHORIZE_URL)
+    return UriComponentsBuilder.fromUriString(LastFm.AUTHORIZE_URL)
       .queryParam("api_key", LastFm.API_KEY)
       .queryParam("cb", "{cb}")
       .encode()

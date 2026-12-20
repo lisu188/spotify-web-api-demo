@@ -5,6 +5,7 @@ import com.github.tomakehurst.wiremock.client.WireMock.configureFor
 import com.github.tomakehurst.wiremock.client.WireMock.reset as wireMockReset
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration
 import com.lis.spotify.domain.AuthToken
+import com.lis.spotify.domain.Playlist
 import com.lis.spotify.service.AuthenticationRequiredException
 import com.lis.spotify.service.ForgottenObsessionsPlaylistResult
 import com.lis.spotify.service.LastFmAuthenticationService
@@ -18,15 +19,15 @@ import io.mockk.every
 import io.mockk.mockk
 import java.time.Duration
 import java.time.Instant
-import java.util.Date
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.resttestclient.TestRestTemplate
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT
-import org.springframework.boot.test.web.client.TestRestTemplate
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.context.annotation.Primary
@@ -37,6 +38,7 @@ import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 
 @SpringBootTest(webEnvironment = RANDOM_PORT)
+@AutoConfigureTestRestTemplate
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @Import(JobsControllerIT.Config::class)
 class JobsControllerIT
@@ -86,7 +88,8 @@ constructor(
       AuthToken("access", "Bearer", "scope", 3600, "refresh", TEST_SESSION_ID),
     )
     clearMocks(playlistService, privateMoodTaxonomyService, lastFmAuthenticationService)
-    every { playlistService.updateYearlyPlaylists(any(), any(), any(), any()) } returns Unit
+    every { playlistService.updateYearlyPlaylists(any(), any(), any(), any(), any()) } returns
+      listOf(Playlist("alltime", "LAST.FM"), Playlist("year", "LAST.FM 2024"))
     every { playlistService.updateForgottenObsessionsPlaylist(any(), any(), any(), any()) } returns
       ForgottenObsessionsPlaylistResult("playlist-1", 12, 12, 18)
     every {
@@ -137,11 +140,30 @@ constructor(
     assertEquals(HttpStatus.OK, status.statusCode)
     assertEquals("COMPLETED", status.body?.get("state"))
     assertEquals(100, status.body?.get("progressPercent"))
+    assertEquals(listOf("alltime", "year"), status.body?.get("playlistIds"))
+    assertEquals(listOf("LAST.FM", "LAST.FM 2024"), status.body?.get("playlistNames"))
+  }
+
+  @Test
+  fun mostPlayedBuildUsesTheSameAuthorizedAccountAndBackgroundJob() {
+    val headers =
+      HttpHeaders().apply {
+        set("X-Requested-With", "XMLHttpRequest")
+        add(HttpHeaders.COOKIE, "clientId=$TEST_SESSION_ID; lastFmToken=lastfm-token")
+      }
+    val req = HttpEntity(mapOf("lastFmLogin" to "login", "mostPlayed" to true), headers)
+    val response = rest.postForEntity("/jobs", req, Map::class.java)
+    assertEquals(HttpStatus.ACCEPTED, response.statusCode)
+    val status = getJobStatus(response.body?.get("jobId") as String)
+    assertEquals("COMPLETED", status.body?.get("state"))
+    io.mockk.verify(exactly = 1) {
+      playlistService.updateYearlyPlaylists(TEST_SESSION_ID, "login", "lastfm-token", true, any())
+    }
   }
 
   @Test
   fun jobAuthFailurePreservesLastFmRedirect() {
-    every { playlistService.updateYearlyPlaylists(any(), any(), any(), any()) } throws
+    every { playlistService.updateYearlyPlaylists(any(), any(), any(), any(), any()) } throws
       AuthenticationRequiredException("LASTFM")
     val headers = HttpHeaders().apply { set("X-Requested-With", "XMLHttpRequest") }
     headers.add(HttpHeaders.COOKIE, "clientId=$TEST_SESSION_ID; lastFmToken=lastfm-token")
@@ -242,7 +264,7 @@ constructor(
     @Primary
     fun playlistService(taskScheduler: TaskScheduler): SpotifyTopPlaylistsService {
       val svc = mockk<SpotifyTopPlaylistsService>(relaxed = true)
-      every { svc.updateYearlyPlaylists(any(), any(), any(), any()) } returns Unit
+      every { svc.updateYearlyPlaylists(any(), any(), any(), any(), any()) } returns emptyList()
       every { svc.updateForgottenObsessionsPlaylist(any(), any(), any(), any()) } returns
         ForgottenObsessionsPlaylistResult("playlist-1", 12, 12, 18)
       every { svc.updateTopPlaylists(any()) } returns emptyList()
@@ -283,7 +305,7 @@ constructor(
     @Primary
     fun immediateTaskScheduler(): TaskScheduler {
       val scheduler = mockk<TaskScheduler>()
-      every { scheduler.schedule(any<Runnable>(), any<Date>()) } answers
+      every { scheduler.schedule(any<Runnable>(), any<Instant>()) } answers
         {
           firstArg<Runnable>().run()
           mockk(relaxed = true)

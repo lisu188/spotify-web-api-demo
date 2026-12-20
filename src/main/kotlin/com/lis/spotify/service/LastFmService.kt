@@ -1,10 +1,9 @@
 package com.lis.spotify.service
 
-import com.fasterxml.jackson.core.JsonToken
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.google.common.cache.Cache
-import com.google.common.cache.CacheBuilder
 import com.lis.spotify.AppEnvironment.LastFm
+import com.lis.spotify.MAX_RECENT_TRACKS_PAGES
+import com.lis.spotify.boundedCache
 import com.lis.spotify.domain.Song
 import com.lis.spotify.persistence.CachedLastFmRecentTracksPage
 import com.lis.spotify.persistence.LastFmRecentTracksCacheStore
@@ -26,14 +25,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
-import org.springframework.boot.web.client.RestTemplateBuilder
+import org.springframework.boot.restclient.RestTemplateBuilder
 import org.springframework.stereotype.Service
 import org.springframework.web.client.HttpStatusCodeException
 import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.util.UriComponentsBuilder
+import tools.jackson.core.JsonToken
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 @Service
 class LastFmService(
@@ -53,19 +56,20 @@ class LastFmService(
   internal var rest = restTemplateBuilder.withDefaultTimeouts().build()
   internal var sleeper: LastFmSleeper = LastFmSleeper { millis -> Thread.sleep(millis) }
   internal var recentTracksParallelism = configuredRecentTracksParallelism.coerceAtLeast(1)
-  internal var cacheTtl = configuredCacheTtl
+  private val cacheTtl = configuredCacheTtl
   internal var persistentRecentTracksCacheEnabled = configuredPersistentRecentTracksCacheEnabled
 
   private val logger = LoggerFactory.getLogger(LastFmService::class.java)
   private val mapper = jacksonObjectMapper()
   private val recentTracksCache: Cache<String, StoredLastFmRecentTracksPage> =
-    CacheBuilder.newBuilder().expireAfterWrite(1, TimeUnit.HOURS).build()
+    boundedCache(MAX_RECENT_TRACKS_PAGES, cacheTtl)
   private val similarTracksCache: Cache<String, List<LastFmSimilarTrack>> =
-    CacheBuilder.newBuilder().expireAfterWrite(1, TimeUnit.HOURS).build()
+    boundedCache(1_024, Duration.ofHours(1))
   private val similarArtistsCache: Cache<String, List<LastFmSimilarArtist>> =
-    CacheBuilder.newBuilder().expireAfterWrite(1, TimeUnit.HOURS).build()
+    boundedCache(1_024, Duration.ofHours(1))
+  // One complete library can contain up to 10,000 artists.
   private val libraryExportCache: Cache<String, LastFmLibraryExport> =
-    CacheBuilder.newBuilder().expireAfterWrite(1, TimeUnit.HOURS).build()
+    boundedCache(8, Duration.ofHours(1))
 
   private val libraryExportLoads =
     ConcurrentHashMap<String, CompletableFuture<LastFmLibraryExport>>()
@@ -139,7 +143,8 @@ class LastFmService(
 
   private fun fetchPayload(uri: URI, context: String): Map<String, Any?> {
     return executeWithRetries(context) {
-      (rest.getForObject(uri, Map::class.java) as? Map<*, *>)
+      rest
+        .getForObject(uri, Map::class.java)
         ?.entries
         ?.associate { (key, value) -> key.toString() to value }
         .orEmpty()
@@ -300,11 +305,96 @@ class LastFmService(
     }
   }
 
-  fun globalChartlist(lastFmLogin: String, page: Int = 1): List<Song> {
-    logger.info("Fetching global chartlist for user {}", lastFmLogin)
-    logger.debug("globalChartlist {} {}", lastFmLogin, page)
-    return yearlyChartlist("", 1970, lastFmLogin, startPage = page)
+  /** Match the seven pages of all-time favorites from the original playlist builder. */
+  suspend fun globalChartlist(lastFmLogin: String, sessionKey: String? = null): List<Song> {
+    val login = lastFmLogin.trim()
+    if (login.isEmpty()) throw LastFmException(400, "user is required")
+    val songs = mutableListOf<Song>()
+    for (page in 1..GLOBAL_CHART_MAX_PAGES) {
+      currentCoroutineContext().ensureActive()
+      val uri =
+        buildUri(
+          "user.getTopTracks",
+          mapOf(
+            "user" to login,
+            "period" to "overall",
+            "page" to page,
+            "limit" to GLOBAL_CHART_PAGE_SIZE,
+          ),
+          sessionKey,
+        )
+      val payload = fetchPayload(uri, "all-time top tracks")
+      currentCoroutineContext().ensureActive()
+      val chart = payload["toptracks"] as? Map<*, *> ?: invalidChart()
+      val attributes = chart["@attr"] as? Map<*, *>
+      val totalPages = parseIntValue(attributes?.get("totalPages")) ?: invalidChart()
+      val reportedPage = parseIntValue(attributes?.get("page"))
+      if (totalPages < 0 || (reportedPage != null && reportedPage != page)) invalidChart()
+      val rows = chartRows(chart, allowEmpty = totalPages == 0)
+      // A partial chart must never replace a complete playlist.
+      if (rows.size > GLOBAL_CHART_PAGE_SIZE || (rows.isEmpty() && (page > 1 || totalPages > 1))) {
+        invalidChart()
+      }
+      songs += rows.map(::chartSong)
+      if (page >= totalPages) break
+    }
+    return songs.distinctBy { it.normalizedKey() }
   }
+
+  /**
+   * Last.fm's chart endpoint accepts a UTC interval. Never use a default weekly chart for a year.
+   */
+  fun yearlyTopTracks(lastFmLogin: String, year: Int, sessionKey: String? = null): List<Song> {
+    val login = lastFmLogin.trim()
+    if (login.isEmpty()) throw LastFmException(400, "user is required")
+    val start = LocalDate.of(year, 1, 1)
+    val from = start.atStartOfDay().toEpochSecond(ZoneOffset.UTC)
+    val to =
+      minOf(
+        start.plusYears(1).atStartOfDay().toEpochSecond(ZoneOffset.UTC),
+        clock.instant().epochSecond,
+      )
+    if (to <= from) return emptyList()
+    val uri =
+      buildUri(
+        "user.getWeeklyTrackChart",
+        mapOf("user" to login, "from" to from, "to" to to),
+        sessionKey,
+      )
+    val chart =
+      fetchPayload(uri, "yearly top tracks")["weeklytrackchart"] as? Map<*, *> ?: invalidChart()
+    val attributes = chart["@attr"] as? Map<*, *> ?: invalidChart()
+    if (parseLongValue(attributes["from"]) != from || parseLongValue(attributes["to"]) != to)
+      invalidChart()
+    return chartRows(chart, allowEmpty = true)
+      .map { row ->
+        val count = parseLongValue(row["playcount"])?.takeIf { it > 0 } ?: invalidChart()
+        chartSong(row) to count
+      }
+      .sortedByDescending { it.second }
+      .map { it.first }
+      .distinctBy { it.normalizedKey() }
+      .take(GLOBAL_CHART_MAX_PAGES * GLOBAL_CHART_PAGE_SIZE)
+  }
+
+  private fun chartRows(chart: Map<*, *>, allowEmpty: Boolean): List<Map<*, *>> =
+    when (val tracks = chart["track"]) {
+      is List<*> -> tracks.map { it as? Map<*, *> ?: invalidChart() }
+      is Map<*, *> -> listOf(tracks)
+      null -> if (allowEmpty) emptyList() else invalidChart()
+      else -> invalidChart()
+    }
+
+  private fun chartSong(track: Map<*, *>): Song {
+    val artist = track["artist"] as? Map<*, *> ?: invalidChart()
+    val name = (artist["name"] ?: artist["#text"]) as? String
+    val title = track["name"] as? String
+    if (name.isNullOrBlank() || title.isNullOrBlank()) invalidChart()
+    return Song(name.trim(), title.trim())
+  }
+
+  private fun invalidChart(): Nothing =
+    throw LastFmException(502, "Last.fm returned an incomplete or unexpected track chart.")
 
   fun trackSimilar(artist: String, track: String, limit: Int = 20): List<LastFmSimilarTrack> {
     require(artist.isNotBlank()) { "artist is required" }
@@ -521,12 +611,14 @@ class LastFmService(
       return CachedLastFmRecentTracksPage(currentPage, emptyList())
     }
 
-    mapper.factory.createParser(payload).use { parser ->
+    mapper.createParser(payload).use { parser ->
       var totalPages = currentPage
       val songs = mutableListOf<Song>()
 
       while (parser.nextToken() != null) {
-        if (parser.currentToken == JsonToken.FIELD_NAME && parser.currentName() == "recenttracks") {
+        if (
+          parser.currentToken() == JsonToken.PROPERTY_NAME && parser.currentName() == "recenttracks"
+        ) {
           parser.nextToken()
           totalPages = parseRecentTracksObject(parser, currentPage, songs)
         }
@@ -540,18 +632,18 @@ class LastFmService(
   }
 
   private fun parseRecentTracksObject(
-    parser: com.fasterxml.jackson.core.JsonParser,
+    parser: tools.jackson.core.JsonParser,
     currentPage: Int,
     songs: MutableList<Song>,
   ): Int {
-    if (parser.currentToken != JsonToken.START_OBJECT) {
+    if (parser.currentToken() != JsonToken.START_OBJECT) {
       parser.skipChildren()
       return currentPage
     }
 
     var totalPages = currentPage
     while (parser.nextToken() != JsonToken.END_OBJECT) {
-      if (parser.currentToken != JsonToken.FIELD_NAME) {
+      if (parser.currentToken() != JsonToken.PROPERTY_NAME) {
         continue
       }
 
@@ -568,17 +660,17 @@ class LastFmService(
   }
 
   private fun parseRecentTracksAttributes(
-    parser: com.fasterxml.jackson.core.JsonParser,
+    parser: tools.jackson.core.JsonParser,
     currentPage: Int,
   ): Int {
-    if (parser.currentToken != JsonToken.START_OBJECT) {
+    if (parser.currentToken() != JsonToken.START_OBJECT) {
       parser.skipChildren()
       return currentPage
     }
 
     var totalPages = currentPage
     while (parser.nextToken() != JsonToken.END_OBJECT) {
-      if (parser.currentToken != JsonToken.FIELD_NAME) {
+      if (parser.currentToken() != JsonToken.PROPERTY_NAME) {
         continue
       }
 
@@ -594,10 +686,10 @@ class LastFmService(
   }
 
   private fun parseRecentTrackItems(
-    parser: com.fasterxml.jackson.core.JsonParser,
+    parser: tools.jackson.core.JsonParser,
     songs: MutableList<Song>,
   ) {
-    when (parser.currentToken) {
+    when (parser.currentToken()) {
       JsonToken.START_ARRAY -> {
         while (parser.nextToken() != JsonToken.END_ARRAY) {
           parseRecentTrackItem(parser)?.let(songs::add)
@@ -610,8 +702,8 @@ class LastFmService(
     }
   }
 
-  private fun parseRecentTrackItem(parser: com.fasterxml.jackson.core.JsonParser): Song? {
-    if (parser.currentToken != JsonToken.START_OBJECT) {
+  private fun parseRecentTrackItem(parser: tools.jackson.core.JsonParser): Song? {
+    if (parser.currentToken() != JsonToken.START_OBJECT) {
       parser.skipChildren()
       return null
     }
@@ -622,7 +714,7 @@ class LastFmService(
     var nowPlaying = false
 
     while (parser.nextToken() != JsonToken.END_OBJECT) {
-      if (parser.currentToken != JsonToken.FIELD_NAME) {
+      if (parser.currentToken() != JsonToken.PROPERTY_NAME) {
         continue
       }
 
@@ -650,15 +742,15 @@ class LastFmService(
     return Song(artist = artist, title = title, playedAtEpochSecond = playedAtEpochSecond)
   }
 
-  private fun parseRecentTrackNowPlaying(parser: com.fasterxml.jackson.core.JsonParser): Boolean {
-    if (parser.currentToken != JsonToken.START_OBJECT) {
+  private fun parseRecentTrackNowPlaying(parser: tools.jackson.core.JsonParser): Boolean {
+    if (parser.currentToken() != JsonToken.START_OBJECT) {
       parser.skipChildren()
       return false
     }
 
     var nowPlaying = false
     while (parser.nextToken() != JsonToken.END_OBJECT) {
-      if (parser.currentToken != JsonToken.FIELD_NAME) {
+      if (parser.currentToken() != JsonToken.PROPERTY_NAME) {
         continue
       }
 
@@ -673,12 +765,12 @@ class LastFmService(
     return nowPlaying
   }
 
-  private fun parseRecentTrackArtist(parser: com.fasterxml.jackson.core.JsonParser): String? {
-    return when (parser.currentToken) {
+  private fun parseRecentTrackArtist(parser: tools.jackson.core.JsonParser): String? {
+    return when (parser.currentToken()) {
       JsonToken.START_OBJECT -> {
         var artist: String? = null
         while (parser.nextToken() != JsonToken.END_OBJECT) {
-          if (parser.currentToken != JsonToken.FIELD_NAME) {
+          if (parser.currentToken() != JsonToken.PROPERTY_NAME) {
             continue
           }
 
@@ -700,15 +792,15 @@ class LastFmService(
     }
   }
 
-  private fun parseRecentTrackPlayedAt(parser: com.fasterxml.jackson.core.JsonParser): Long? {
-    if (parser.currentToken != JsonToken.START_OBJECT) {
+  private fun parseRecentTrackPlayedAt(parser: tools.jackson.core.JsonParser): Long? {
+    if (parser.currentToken() != JsonToken.START_OBJECT) {
       parser.skipChildren()
       return null
     }
 
     var playedAtEpochSecond: Long? = null
     while (parser.nextToken() != JsonToken.END_OBJECT) {
-      if (parser.currentToken != JsonToken.FIELD_NAME) {
+      if (parser.currentToken() != JsonToken.PROPERTY_NAME) {
         continue
       }
 
@@ -833,6 +925,7 @@ class LastFmService(
     recentTracksPage: CachedLastFmRecentTracksPage,
     now: Instant,
   ) {
+    if (cacheTtl.isZero) return
     val entry =
       StoredLastFmRecentTracksPage(
         cacheKey = cacheKey,
@@ -861,6 +954,7 @@ class LastFmService(
     cacheKey: String,
     now: Instant,
   ): StoredLastFmRecentTracksPage? {
+    if (cacheTtl.isZero) return null
     val memoryEntry = recentTracksCache.getIfPresent(cacheKey)
     if (memoryEntry != null) {
       return memoryEntry.takeIf { it.isFresh(now) }
@@ -947,6 +1041,8 @@ class LastFmService(
     private const val AUTHENTICATION_REQUIRED_CODE = 17
     private const val TRANSIENT_BACKEND_ERROR_CODE = 8
     private const val RECENT_TRACKS_PAGE_SIZE = 200
+    private const val GLOBAL_CHART_PAGE_SIZE = 50
+    private const val GLOBAL_CHART_MAX_PAGES = 7
     internal const val LIBRARY_ARTISTS_MAX_PAGE_SIZE = 200
     internal const val LIBRARY_EXPORT_MAX_PAGES = 50
     private const val LIBRARY_EXPORT_WAIT_MS = 250L

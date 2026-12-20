@@ -10,7 +10,6 @@ import java.nio.charset.StandardCharsets
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
-import java.util.Date
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -61,6 +60,7 @@ class JobService(
     clientId: String,
     lastFmLogin: String,
     lastFmSessionKey: String? = null,
+    mostPlayed: Boolean = false,
   ): String {
     logger.info(
       "Scheduling yearly playlist update for clientId={} lastFmLogin={}",
@@ -74,8 +74,25 @@ class JobService(
       startMessage = "Starting yearly playlist refresh",
       failureMessage = "Yearly playlist refresh failed",
       work = { progress ->
-        playlistService.updateYearlyPlaylists(clientId, lastFmLogin, lastFmSessionKey, progress)
-        JobCompletion("Yearly playlists refreshed")
+        val updated =
+          playlistService.updateYearlyPlaylists(
+            clientId,
+            lastFmLogin,
+            lastFmSessionKey,
+            mostPlayed,
+            progress,
+          )
+        val message =
+          when (updated.size) {
+            0 -> "No Spotify matches found. Your playlists are unchanged."
+            1 -> "Updated one Last.fm playlist."
+            else -> "Updated ${updated.size} Last.fm playlists."
+          }
+        JobCompletion(
+          message = message,
+          playlistIds = updated.map { it.id },
+          playlistNames = updated.map { it.name },
+        )
       },
     )
   }
@@ -237,6 +254,7 @@ class JobService(
               progressPercent = 100,
               message = completion.message,
               playlistIds = completion.playlistIds,
+              playlistNames = completion.playlistNames,
               clientId = clientId,
               lastFmLogin = lastFmLogin,
               createdAt = createdAt,
@@ -284,7 +302,7 @@ class JobService(
             releaseReservedSlot()
           }
         },
-        Date.from(createdAt),
+        createdAt,
       )
     } catch (e: Exception) {
       if (queuedStatusSaved) {
@@ -373,6 +391,7 @@ class JobService(
     expiresAt: Instant,
     redirectUrl: String? = null,
     playlistIds: List<String> = emptyList(),
+    playlistNames: List<String> = emptyList(),
   ): JobStatus {
     val now = Instant.now(clock)
     val storedStatus =
@@ -383,6 +402,7 @@ class JobService(
         message = message,
         redirectUrl = redirectUrl,
         playlistIds = playlistIds,
+        playlistNames = playlistNames,
         clientId = clientId,
         lastFmLogin = lastFmLogin,
         createdAt = createdAt,
@@ -428,6 +448,7 @@ class JobService(
   private data class JobCompletion(
     val message: String,
     val playlistIds: List<String> = emptyList(),
+    val playlistNames: List<String> = emptyList(),
   )
 }
 

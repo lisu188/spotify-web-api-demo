@@ -1,5 +1,8 @@
 package com.lis.spotify.persistence
 
+import com.google.common.cache.CacheBuilder
+import com.lis.spotify.MAX_RECENT_TRACKS_PAGES
+import com.lis.spotify.MAX_SPOTIFY_SEARCHES
 import com.lis.spotify.logging.asSafeClientIdForLogs
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
@@ -108,7 +111,11 @@ class InMemoryRefreshStateStore : RefreshStateStore {
 
 class InMemorySpotifySearchCacheStore : SpotifySearchCacheStore {
   private val logger = LoggerFactory.getLogger(InMemorySpotifySearchCacheStore::class.java)
-  private val entries = ConcurrentHashMap<String, StoredSpotifySearchCacheEntry>()
+  private val entries =
+    CacheBuilder.newBuilder()
+      .maximumSize(MAX_SPOTIFY_SEARCHES)
+      .build<String, StoredSpotifySearchCacheEntry>()
+      .asMap()
 
   override fun save(entry: StoredSpotifySearchCacheEntry): StoredSpotifySearchCacheEntry {
     entries[entry.cacheKey] = entry
@@ -127,7 +134,11 @@ class InMemorySpotifySearchCacheStore : SpotifySearchCacheStore {
 
 class InMemoryLastFmRecentTracksCacheStore : LastFmRecentTracksCacheStore {
   private val logger = LoggerFactory.getLogger(InMemoryLastFmRecentTracksCacheStore::class.java)
-  private val pages = ConcurrentHashMap<String, StoredLastFmRecentTracksPage>()
+  private val pages =
+    CacheBuilder.newBuilder()
+      .maximumSize(MAX_RECENT_TRACKS_PAGES)
+      .build<String, StoredLastFmRecentTracksPage>()
+      .asMap()
 
   override fun save(page: StoredLastFmRecentTracksPage): StoredLastFmRecentTracksPage {
     pages[page.cacheKey] = page

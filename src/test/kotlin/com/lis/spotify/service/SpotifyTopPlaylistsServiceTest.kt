@@ -79,6 +79,89 @@ class SpotifyTopPlaylistsServiceTest {
   }
 
   @Test
+  fun yearlyBuildReturnsAllTimeAndMatchedYearsInOrderAndReusesPlaylists() {
+    val playlists = mockk<SpotifyPlaylistService>(relaxed = true)
+    val lastFm = mockk<LastFmService>()
+    val search = mockk<SpotifySearchService>()
+    val allTime = listOf(Song("A", "Favorite"))
+    val yearly = listOf(Song("B", "Recent"))
+    val existing = mutableListOf(Playlist("all", "LAST.FM"), Playlist("recent", "LAST.FM 2024"))
+    every { playlists.getCurrentUserPlaylists("cid") } returns existing
+    every { lastFm.yearlyChartlist("cid", any(), "login", 250, sessionKey = "session") } answers
+      {
+        if (secondArg<Int>() == 2024) yearly else emptyList()
+      }
+    coEvery { lastFm.globalChartlist("login", "session") } returns allTime
+    coEvery { search.searchTrackIds(yearly, "cid", any()) } returns listOf("new")
+    coEvery { search.searchTrackIds(allTime, "cid", any()) } returns listOf("favorite")
+    val service =
+      SpotifyTopPlaylistsService(playlists, mockk(), lastFm, search).apply {
+        firstSupportedYear = 2023
+        currentYearProvider = { 2025 }
+      }
+    val updates = mutableListOf<Int>()
+    val result =
+      service.updateYearlyPlaylists("cid", "login", "session") { percent, _ -> updates += percent }
+    assertEquals(listOf("all", "recent"), result.map { it.id })
+    assertEquals(listOf("LAST.FM", "LAST.FM 2024"), result.map { it.name })
+    assertEquals(100, updates.last())
+    assertTrue(updates.dropLast(1).all { it < 100 })
+    verify(exactly = 1) {
+      playlists.getCurrentUserPlaylists("cid")
+      playlists.modifyPlaylist("all", listOf("favorite"), "cid", any())
+      playlists.modifyPlaylist("recent", listOf("new"), "cid", any())
+      playlists.deduplicatePlaylist("all", "cid", any())
+    }
+    verify(exactly = 0) { playlists.createPlaylist(any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun mostPlayedModeUsesTheYearChartAndSkipsUnmatchedPeriods() {
+    val playlists = mockk<SpotifyPlaylistService>(relaxed = true)
+    val lastFm = mockk<LastFmService>()
+    val search = mockk<SpotifySearchService>()
+    val songs = listOf(Song("A", "Most played"), Song("B", "Runner up"))
+    every { lastFm.yearlyTopTracks("login", 2024, "session") } returns songs
+    coEvery { lastFm.globalChartlist("login", "session") } returns emptyList()
+    coEvery { search.searchTrackIds(songs, "cid", any()) } returns listOf("favorite", "next")
+    every { playlists.getCurrentUserPlaylists("cid") } returns mutableListOf()
+    every { playlists.createPlaylist("LAST.FM 2024", "cid", true, any()) } returns
+      Playlist("year", "LAST.FM 2024")
+    val service =
+      SpotifyTopPlaylistsService(playlists, mockk(), lastFm, search).apply {
+        firstSupportedYear = 2024
+        currentYearProvider = { 2024 }
+      }
+    val created = service.updateYearlyPlaylists("cid", "login", "session", mostPlayed = true)
+    assertEquals("year", created.single().id)
+    verify(exactly = 1) {
+      playlists.modifyPlaylist("year", listOf("favorite", "next"), "cid", any())
+    }
+    verify(exactly = 0) { lastFm.yearlyChartlist(any(), any(), any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun emptySpotifyMatchesLeaveAllTimePlaylistUntouched() {
+    val playlists = mockk<SpotifyPlaylistService>()
+    val lastFm = mockk<LastFmService>()
+    val search = mockk<SpotifySearchService>()
+    every { lastFm.yearlyChartlist("cid", 2024, "login", 250) } returns emptyList()
+    coEvery { lastFm.globalChartlist("login", null) } returns listOf(Song("Artist", "Missing"))
+    coEvery { search.searchTrackIds(any(), "cid", any()) } returns emptyList()
+    val service =
+      SpotifyTopPlaylistsService(playlists, mockk(), lastFm, search).apply {
+        firstSupportedYear = 2024
+        currentYearProvider = { 2024 }
+      }
+    assertTrue(service.updateYearlyPlaylists("cid", "login").isEmpty())
+    verify(exactly = 0) {
+      playlists.getCurrentUserPlaylists(any())
+      playlists.modifyPlaylist(any(), any(), any(), any())
+      playlists.createPlaylist(any(), any(), any(), any())
+    }
+  }
+
+  @Test
   fun updateYearlyPlaylistsReportsProgress() {
     val playlistService = mockk<SpotifyPlaylistService>(relaxed = true)
     val trackService = mockk<SpotifyTopTrackService>(relaxed = true)
@@ -86,6 +169,7 @@ class SpotifyTopPlaylistsServiceTest {
     val searchService = mockk<SpotifySearchService>(relaxed = true)
     val progressUpdates = Collections.synchronizedList(mutableListOf<Int>())
 
+    coEvery { lastFmService.globalChartlist("login", null) } returns emptyList()
     every { lastFmService.yearlyChartlist(any(), any(), any(), any()) } returns emptyList()
 
     val service =
@@ -106,6 +190,7 @@ class SpotifyTopPlaylistsServiceTest {
     val lastFm = mockk<LastFmService>()
     val search = mockk<SpotifySearchService>()
     val songs = (1..300).map { Song("Artist $it", "Title $it") }
+    coEvery { lastFm.globalChartlist("login", null) } returns emptyList()
     every { lastFm.yearlyChartlist("cid", 2024, "login", 250) } returns songs
     coEvery { search.searchTrackIds(songs.take(250), "cid", any()) } returns
       listOf("track-2", "track-1")
@@ -225,6 +310,7 @@ class SpotifyTopPlaylistsServiceTest {
     val startedYears = CountDownLatch(2)
     val releaseYears = CountDownLatch(1)
 
+    coEvery { lastFmService.globalChartlist("login", null) } returns emptyList()
     every { lastFmService.yearlyChartlist(any(), any(), any(), any()) } answers
       {
         val active = activeYears.incrementAndGet()
