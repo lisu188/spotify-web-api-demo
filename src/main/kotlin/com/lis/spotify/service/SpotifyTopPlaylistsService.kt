@@ -12,6 +12,7 @@
 
 package com.lis.spotify.service
 
+import com.lis.spotify.domain.Playlist
 import com.lis.spotify.domain.Song
 import com.lis.spotify.logging.asSafeClientIdForLogs
 import java.util.Calendar
@@ -122,14 +123,16 @@ class SpotifyTopPlaylistsService(
     lastFmLogin: String,
     lastFmSessionKey: String? = null,
     progress: (Int, String) -> Unit = { _, _ -> },
-  ) {
+  ): List<Playlist> {
     val startedAt = System.nanoTime()
     var succeeded = false
     try {
-      runBlocking(Dispatchers.IO) {
-        updateYearlyPlaylistsSuspending(clientId, lastFmLogin, lastFmSessionKey, progress)
-      }
+      val updated =
+        runBlocking(Dispatchers.IO) {
+          updateYearlyPlaylistsSuspending(clientId, lastFmLogin, lastFmSessionKey, progress)
+        }
       succeeded = true
+      return updated
     } finally {
       logger.info(
         "Yearly playlist generation finished: success={} durationMs={}",
@@ -144,9 +147,10 @@ class SpotifyTopPlaylistsService(
     lastFmLogin: String,
     lastFmSessionKey: String? = null,
     progress: (Int, String) -> Unit = { _, _ -> },
-  ) = coroutineScope {
+  ): List<Playlist> = coroutineScope {
     val years = (firstSupportedYear..getYear()).toList().sortedDescending()
-    val total = years.size.coerceAtLeast(1)
+    val total = years.size + 1
+    val updated = arrayOfNulls<Playlist>(total)
     val nextYear = AtomicInteger()
     val completedYears = AtomicInteger()
     val progressLock = Any()
@@ -156,6 +160,32 @@ class SpotifyTopPlaylistsService(
           spotifyPlaylistService.getCurrentUserPlaylists(clientId).associateBy { it.name },
         )
       }
+    suspend fun refreshPlaylist(name: String, songs: List<Song>): Playlist? {
+      val context = currentCoroutineContext()
+      context.ensureActive()
+      if (songs.isEmpty()) return null
+      val trackIds = spotifySearchService.searchTrackIds(songs, clientId)
+      context.ensureActive()
+      if (trackIds.isEmpty()) return null
+      val playlists = existingPlaylists
+      context.ensureActive()
+      val playlist =
+        playlistProvisioner.getOrCreate(
+          name,
+          clientId,
+          playlists,
+          beforeCreate = { context.ensureActive() },
+        )
+      context.ensureActive()
+      spotifyPlaylistService.modifyPlaylist(playlist.id, trackIds, clientId) {
+        context.ensureActive()
+      }
+      context.ensureActive()
+      spotifyPlaylistService.deduplicatePlaylist(playlist.id, clientId) { context.ensureActive() }
+      context.ensureActive()
+      return playlist
+    }
+
     progress(0, "Starting yearly playlist refresh")
 
     List(minOf(yearlyParallelism.coerceAtLeast(1), years.size)) {
@@ -176,41 +206,22 @@ class SpotifyTopPlaylistsService(
                   sessionKey = lastFmSessionKey,
                 )
                 .take(yearlyLimit)
-            context.ensureActive()
-            val trackList = spotifySearchService.searchTrackIds(songs, clientId)
-
-            if (trackList.isNotEmpty()) {
-              context.ensureActive()
-              val playlists = existingPlaylists
-              context.ensureActive()
-              val playlistId =
-                playlistProvisioner
-                  .getOrCreate(
-                    "LAST.FM $year",
-                    clientId,
-                    playlists,
-                    beforeCreate = { context.ensureActive() },
-                  )
-                  .id
-              context.ensureActive()
-              spotifyPlaylistService.modifyPlaylist(playlistId, trackList, clientId) {
-                context.ensureActive()
-              }
-              context.ensureActive()
-              spotifyPlaylistService.deduplicatePlaylist(playlistId, clientId) {
-                context.ensureActive()
-              }
-            }
+            updated[index + 1] = refreshPlaylist("LAST.FM $year", songs)
             context.ensureActive()
             synchronized(progressLock) {
               val completed = completedYears.incrementAndGet()
-              progress((completed * 100) / total, "Finished $year ($completed/$total)")
+              progress((completed * 100) / total, "Finished $year ($completed/${years.size})")
             }
           }
         }
       }
       .awaitAll()
+    currentCoroutineContext().ensureActive()
+    progress((years.size * 100) / total, "Matching all-time favorites")
+    val favorites = lastFmService.globalChartlist(lastFmLogin, lastFmSessionKey)
+    updated[0] = refreshPlaylist("LAST.FM", favorites)
     progress(100, "Yearly playlists refreshed")
+    updated.filterNotNull()
   }
 
   fun updateForgottenObsessionsPlaylist(

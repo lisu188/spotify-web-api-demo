@@ -5,6 +5,7 @@ import com.github.tomakehurst.wiremock.client.WireMock.configureFor
 import com.github.tomakehurst.wiremock.client.WireMock.reset as wireMockReset
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration
 import com.lis.spotify.domain.AuthToken
+import com.lis.spotify.domain.Playlist
 import com.lis.spotify.service.AuthenticationRequiredException
 import com.lis.spotify.service.ForgottenObsessionsPlaylistResult
 import com.lis.spotify.service.LastFmAuthenticationService
@@ -87,7 +88,8 @@ constructor(
       AuthToken("access", "Bearer", "scope", 3600, "refresh", TEST_SESSION_ID),
     )
     clearMocks(playlistService, privateMoodTaxonomyService, lastFmAuthenticationService)
-    every { playlistService.updateYearlyPlaylists(any(), any(), any(), any()) } returns Unit
+    every { playlistService.updateYearlyPlaylists(any(), any(), any(), any()) } returns
+      listOf(Playlist("alltime", "LAST.FM"), Playlist("year", "LAST.FM 2024"))
     every { playlistService.updateForgottenObsessionsPlaylist(any(), any(), any(), any()) } returns
       ForgottenObsessionsPlaylistResult("playlist-1", 12, 12, 18)
     every {
@@ -138,6 +140,8 @@ constructor(
     assertEquals(HttpStatus.OK, status.statusCode)
     assertEquals("COMPLETED", status.body?.get("state"))
     assertEquals(100, status.body?.get("progressPercent"))
+    assertEquals(listOf("alltime", "year"), status.body?.get("playlistIds"))
+    assertEquals(listOf("LAST.FM", "LAST.FM 2024"), status.body?.get("playlistNames"))
   }
 
   @Test
@@ -243,7 +247,7 @@ constructor(
     @Primary
     fun playlistService(taskScheduler: TaskScheduler): SpotifyTopPlaylistsService {
       val svc = mockk<SpotifyTopPlaylistsService>(relaxed = true)
-      every { svc.updateYearlyPlaylists(any(), any(), any(), any()) } returns Unit
+      every { svc.updateYearlyPlaylists(any(), any(), any(), any()) } returns emptyList()
       every { svc.updateForgottenObsessionsPlaylist(any(), any(), any(), any()) } returns
         ForgottenObsessionsPlaylistResult("playlist-1", 12, 12, 18)
       every { svc.updateTopPlaylists(any()) } returns emptyList()

@@ -21,6 +21,7 @@ data class StoredJobStatus(
   val createdAt: Instant,
   val updatedAt: Instant,
   val expiresAt: Instant,
+  val playlistNames: List<String> = emptyList(),
 ) {
   fun toJobStatus(): JobStatus {
     return JobStatus(
@@ -30,6 +31,7 @@ data class StoredJobStatus(
       message = message,
       redirectUrl = redirectUrl,
       playlistIds = playlistIds,
+      playlistNames = playlistNames,
     )
   }
 
@@ -49,6 +51,7 @@ data class StoredJobStatus(
     redirectUrl?.let { data["redirectUrl"] = it }
     if (playlistIds.isNotEmpty()) {
       data["playlistIds"] = playlistIds
+      if (playlistNames.size == playlistIds.size) data["playlistNames"] = playlistNames
     }
     return data
   }
@@ -65,9 +68,13 @@ data class StoredJobStatus(
           ?: return null
       val progressPercent = document.getLong("progressPercent")?.toInt() ?: 0
       val message = document.getString("message").orEmpty()
-      @Suppress("UNCHECKED_CAST")
-      val playlistIds =
-        (document.get("playlistIds") as? List<*>)?.filterIsInstance<String>().orEmpty()
+      val ids = (document.get("playlistIds") as? List<*>).orEmpty()
+      val playlistIds = ids.filterIsInstance<String>()
+      val names = (document.get("playlistNames") as? List<*>).orEmpty()
+      val playlistNames =
+        if (ids.size == playlistIds.size && names.size == ids.size && names.all { it is String }) {
+          names.filterIsInstance<String>()
+        } else emptyList()
       val clientId = document.getString("clientId").orEmpty()
       val lastFmLogin = document.getString("lastFmLogin").orEmpty()
       val createdAt = document.getInstant("createdAt") ?: return null
@@ -81,6 +88,7 @@ data class StoredJobStatus(
         message = message,
         redirectUrl = document.getString("redirectUrl"),
         playlistIds = playlistIds,
+        playlistNames = playlistNames,
         clientId = clientId,
         lastFmLogin = lastFmLogin,
         createdAt = createdAt,

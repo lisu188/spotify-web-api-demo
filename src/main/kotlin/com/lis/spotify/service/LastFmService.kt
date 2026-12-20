@@ -25,6 +25,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
@@ -303,11 +305,56 @@ class LastFmService(
     }
   }
 
-  fun globalChartlist(lastFmLogin: String, page: Int = 1): List<Song> {
-    logger.info("Fetching global chartlist for user {}", lastFmLogin)
-    logger.debug("globalChartlist {} {}", lastFmLogin, page)
-    return yearlyChartlist("", 1970, lastFmLogin, startPage = page)
+  /** Match the seven pages of all-time favorites from the original playlist builder. */
+  suspend fun globalChartlist(lastFmLogin: String, sessionKey: String? = null): List<Song> {
+    val login = lastFmLogin.trim()
+    if (login.isEmpty()) throw LastFmException(400, "user is required")
+    val songs = mutableListOf<Song>()
+    for (page in 1..GLOBAL_CHART_MAX_PAGES) {
+      currentCoroutineContext().ensureActive()
+      val uri =
+        buildUri(
+          "user.getTopTracks",
+          mapOf(
+            "user" to login,
+            "period" to "overall",
+            "page" to page,
+            "limit" to GLOBAL_CHART_PAGE_SIZE,
+          ),
+          sessionKey,
+        )
+      val payload = fetchPayload(uri, "all-time top tracks")
+      currentCoroutineContext().ensureActive()
+      val chart = payload["toptracks"] as? Map<*, *> ?: invalidGlobalChart()
+      val attributes = chart["@attr"] as? Map<*, *>
+      val totalPages = parseIntValue(attributes?.get("totalPages")) ?: invalidGlobalChart()
+      val reportedPage = parseIntValue(attributes?.get("page"))
+      if (totalPages < 0 || (reportedPage != null && reportedPage != page)) invalidGlobalChart()
+      val rows =
+        when (val tracks = chart["track"]) {
+          is List<*> -> tracks
+          is Map<*, *> -> listOf(tracks)
+          null -> if (totalPages == 0) emptyList() else invalidGlobalChart()
+          else -> invalidGlobalChart()
+        }
+      // A partial chart must never replace a complete playlist.
+      if (rows.size > GLOBAL_CHART_PAGE_SIZE || (rows.isEmpty() && (page > 1 || totalPages > 1))) {
+        invalidGlobalChart()
+      }
+      for (row in rows) {
+        val track = row as? Map<*, *> ?: invalidGlobalChart()
+        val artist = (track["artist"] as? Map<*, *>)?.get("name") as? String
+        val title = track["name"] as? String
+        if (artist.isNullOrBlank() || title.isNullOrBlank()) invalidGlobalChart()
+        songs += Song(artist.trim(), title.trim())
+      }
+      if (page >= totalPages) break
+    }
+    return songs.distinctBy { it.normalizedKey() }
   }
+
+  private fun invalidGlobalChart(): Nothing =
+    throw LastFmException(502, "Last.fm returned an incomplete all-time chart.")
 
   fun trackSimilar(artist: String, track: String, limit: Int = 20): List<LastFmSimilarTrack> {
     require(artist.isNotBlank()) { "artist is required" }
@@ -954,6 +1001,8 @@ class LastFmService(
     private const val AUTHENTICATION_REQUIRED_CODE = 17
     private const val TRANSIENT_BACKEND_ERROR_CODE = 8
     private const val RECENT_TRACKS_PAGE_SIZE = 200
+    private const val GLOBAL_CHART_PAGE_SIZE = 50
+    private const val GLOBAL_CHART_MAX_PAGES = 7
     internal const val LIBRARY_ARTISTS_MAX_PAGE_SIZE = 200
     internal const val LIBRARY_EXPORT_MAX_PAGES = 50
     private const val LIBRARY_EXPORT_WAIT_MS = 250L

@@ -8,7 +8,6 @@ import com.lis.spotify.persistence.LastFmRecentTracksCacheStore
 import com.lis.spotify.persistence.StoredLastFmRecentTracksPage
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.spyk
 import io.mockk.verify
 import jakarta.servlet.http.Cookie
 import java.net.URI
@@ -474,14 +473,96 @@ class LastFmServiceTest {
   }
 
   @Test
-  fun globalChartlistForwardsPage() {
-    val service = spyk(service())
-    every { service.yearlyChartlist("", 1970, "login", startPage = 2) } returns
-      listOf(Song("a", "b"))
+  fun globalChartlistFetchesRankedPagesAndSkipsDuplicateSongs() {
+    val rest = mockk<RestTemplate>()
+    val service = service().also { it.rest = rest }
+    val calls = mutableListOf<URI>()
+    every { rest.getForObject(capture(calls), Map::class.java) } answers
+      {
+        val page = calls.size
+        val first = mapOf("name" to "One", "artist" to mapOf("name" to "A"))
+        val second = mapOf("name" to " Two ", "artist" to mapOf("name" to "B"))
+        mapOf(
+          "toptracks" to
+            mapOf(
+              "track" to if (page == 1) listOf(first) else listOf(first, second),
+              "@attr" to mapOf("page" to page, "totalPages" to "2"),
+            ),
+        )
+      }
+    val songs =
+      kotlinx.coroutines.runBlocking { service.globalChartlist(" login ", "test-session") }
+    assertEquals(listOf(Song("A", "One"), Song("B", "Two")), songs)
+    assertEquals(2, calls.size)
+    calls.forEachIndexed { index, uri ->
+      val query = uri.query.split("&").toSet()
+      assertTrue(
+        query.containsAll(
+          listOf(
+            "method=user.getTopTracks",
+            "period=overall",
+            "user=login",
+            "limit=50",
+            "page=${index + 1}",
+            "sk=test-session",
+          ),
+        ),
+      )
+      assertTrue(query.none { it.startsWith("from=") || it.startsWith("to=") })
+    }
+  }
 
-    val result = service.globalChartlist("login", 2)
+  @Test
+  fun globalChartlistStopsAfterSevenPagesAndDoesNotLookUpOtherSessions() {
+    val service = service()
+    val rest = mockk<RestTemplate>()
+    service.rest = rest
+    val calls = mutableListOf<URI>()
+    every { rest.getForObject(capture(calls), Map::class.java) } answers
+      {
+        mapOf(
+          "toptracks" to
+            mapOf(
+              "track" to mapOf("name" to "Track ${calls.size}", "artist" to mapOf("name" to "A")),
+              "@attr" to mapOf("totalPages" to 999),
+            ),
+        )
+      }
+    val songs = kotlinx.coroutines.runBlocking { service.globalChartlist("listener") }
+    assertEquals((1..7).map { "Track $it" }, songs.map { it.title })
+    assertEquals(7, calls.size)
+    assertTrue(calls.none { it.query.contains("sk=") })
+  }
 
-    assertEquals(listOf(Song("a", "b")), result)
+  @Test
+  fun emptyChartsAreSafeAndPartialChartsCannotReplaceExistingFavorites() {
+    val rest = mockk<RestTemplate>()
+    val service = service().also { it.rest = rest }
+    every { rest.getForObject(any<URI>(), Map::class.java) } returns
+      mapOf("toptracks" to mapOf("@attr" to mapOf("totalPages" to "0")))
+    assertTrue(kotlinx.coroutines.runBlocking { service.globalChartlist("listener") }.isEmpty())
+    every { rest.getForObject(any<URI>(), Map::class.java) } returns
+      mapOf(
+        "toptracks" to
+          mapOf(
+            "track" to listOf(mapOf("name" to "One", "artist" to mapOf("name" to "A"))),
+            "@attr" to mapOf("totalPages" to "2"),
+          ),
+      ) andThen
+      mapOf(
+        "toptracks" to
+          mapOf(
+            "track" to listOf(mapOf("name" to "Missing artist")),
+            "@attr" to mapOf("totalPages" to "2"),
+          ),
+      )
+    assertEquals(
+      502,
+      assertThrows(LastFmException::class.java) {
+          kotlinx.coroutines.runBlocking { service.globalChartlist("listener") }
+        }
+        .code,
+    )
   }
 
   @Test

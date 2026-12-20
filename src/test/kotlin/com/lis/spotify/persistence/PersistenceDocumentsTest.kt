@@ -29,6 +29,7 @@ class PersistenceDocumentsTest {
         message = "Done",
         redirectUrl = "/auth",
         playlistIds = listOf("playlist-1", "playlist-2"),
+        playlistNames = listOf("LAST.FM", "LAST.FM 2024"),
         clientId = "cid",
         lastFmLogin = "login",
         createdAt = createdAt,
@@ -46,6 +47,7 @@ class PersistenceDocumentsTest {
     every { document.getString("message") } returns "Done"
     every { document.getString("redirectUrl") } returns "/auth"
     every { document.get("playlistIds") } returns listOf("playlist-1", 42, "playlist-2")
+    every { document.get("playlistNames") } returns null
     every { document.getString("clientId") } returns "cid"
     every { document.getString("lastFmLogin") } returns "login"
     every { document.get("createdAt") } returns createdAt.toString()
@@ -62,6 +64,15 @@ class PersistenceDocumentsTest {
     assertEquals(createdAt, reloaded?.createdAt)
     assertEquals(updatedAt, reloaded?.updatedAt)
     assertEquals(expiresAt, reloaded?.expiresAt)
+    assertTrue(reloaded?.playlistNames.orEmpty().isEmpty())
+    assertEquals(listOf("LAST.FM", "LAST.FM 2024"), map["playlistNames"])
+    every { document.get("playlistNames") } returns map["playlistNames"]
+    assertTrue(StoredJobStatus.fromDocument(document)!!.playlistNames.isEmpty())
+    every { document.get("playlistIds") } returns map["playlistIds"]
+    assertEquals(
+      stored.playlistNames,
+      StoredJobStatus.fromDocument(document)!!.toJobStatus().playlistNames,
+    )
   }
 
   @Test
