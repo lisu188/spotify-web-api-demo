@@ -12,7 +12,6 @@
 
 package com.lis.spotify.service
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.google.common.cache.Cache
 import com.lis.spotify.MAX_SPOTIFY_SEARCHES
 import com.lis.spotify.boundedCache
@@ -47,6 +46,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import org.springframework.web.client.HttpStatusCodeException
 import org.springframework.web.client.ResourceAccessException
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 @Service
 class SpotifySearchService(

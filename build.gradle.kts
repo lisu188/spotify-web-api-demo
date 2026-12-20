@@ -3,7 +3,7 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 val javaVersion = (project.findProperty("javaVersion") as String?)?.toInt() ?: 21
 
 plugins {
-  id("org.springframework.boot") version "3.5.3"
+  id("org.springframework.boot") version "4.1.2"
   alias(libs.plugins.kotlin.jvm)
   alias(libs.plugins.kotlin.spring)
   id("io.spring.dependency-management") version "1.1.7"
@@ -28,19 +28,21 @@ repositories { mavenCentral() }
 
 dependencies {
   implementation(platform("com.google.cloud:libraries-bom:26.96.0"))
-  implementation("org.springframework.boot:spring-boot-starter-web")
+  implementation("org.springframework.boot:spring-boot-starter-webmvc")
+  implementation("org.springframework.boot:spring-boot-starter-restclient")
   implementation("org.springframework.boot:spring-boot-starter-actuator")
   implementation("com.google.cloud:google-cloud-firestore")
   implementation(libs.kotlin.stdlib)
   implementation(libs.kotlin.reflect)
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
-  implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
+  implementation("tools.jackson.module:jackson-module-kotlin")
   implementation("org.jsoup:jsoup:1.24.1")
   implementation("com.google.guava:guava:33.8.0-jre")
   implementation("org.apache.httpcomponents.client5:httpclient5")
-  implementation("org.springframework.retry:spring-retry")
+  implementation("org.springframework.retry:spring-retry:2.0.13")
 
-  testImplementation("org.springframework.boot:spring-boot-starter-test")
+  testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
+  testImplementation("org.springframework.boot:spring-boot-resttestclient")
   testImplementation(libs.kotlin.test)
   testImplementation("io.mockk:mockk:1.14.13")
   testImplementation("org.htmlunit:htmlunit")

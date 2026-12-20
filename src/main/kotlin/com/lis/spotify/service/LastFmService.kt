@@ -1,7 +1,5 @@
 package com.lis.spotify.service
 
-import com.fasterxml.jackson.core.JsonToken
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.google.common.cache.Cache
 import com.lis.spotify.AppEnvironment.LastFm
 import com.lis.spotify.MAX_RECENT_TRACKS_PAGES
@@ -30,11 +28,13 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
-import org.springframework.boot.web.client.RestTemplateBuilder
+import org.springframework.boot.restclient.RestTemplateBuilder
 import org.springframework.stereotype.Service
 import org.springframework.web.client.HttpStatusCodeException
 import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.util.UriComponentsBuilder
+import tools.jackson.core.JsonToken
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 @Service
 class LastFmService(
@@ -524,12 +524,14 @@ class LastFmService(
       return CachedLastFmRecentTracksPage(currentPage, emptyList())
     }
 
-    mapper.factory.createParser(payload).use { parser ->
+    mapper.createParser(payload).use { parser ->
       var totalPages = currentPage
       val songs = mutableListOf<Song>()
 
       while (parser.nextToken() != null) {
-        if (parser.currentToken == JsonToken.FIELD_NAME && parser.currentName() == "recenttracks") {
+        if (
+          parser.currentToken() == JsonToken.PROPERTY_NAME && parser.currentName() == "recenttracks"
+        ) {
           parser.nextToken()
           totalPages = parseRecentTracksObject(parser, currentPage, songs)
         }
@@ -543,18 +545,18 @@ class LastFmService(
   }
 
   private fun parseRecentTracksObject(
-    parser: com.fasterxml.jackson.core.JsonParser,
+    parser: tools.jackson.core.JsonParser,
     currentPage: Int,
     songs: MutableList<Song>,
   ): Int {
-    if (parser.currentToken != JsonToken.START_OBJECT) {
+    if (parser.currentToken() != JsonToken.START_OBJECT) {
       parser.skipChildren()
       return currentPage
     }
 
     var totalPages = currentPage
     while (parser.nextToken() != JsonToken.END_OBJECT) {
-      if (parser.currentToken != JsonToken.FIELD_NAME) {
+      if (parser.currentToken() != JsonToken.PROPERTY_NAME) {
         continue
       }
 
@@ -571,17 +573,17 @@ class LastFmService(
   }
 
   private fun parseRecentTracksAttributes(
-    parser: com.fasterxml.jackson.core.JsonParser,
+    parser: tools.jackson.core.JsonParser,
     currentPage: Int,
   ): Int {
-    if (parser.currentToken != JsonToken.START_OBJECT) {
+    if (parser.currentToken() != JsonToken.START_OBJECT) {
       parser.skipChildren()
       return currentPage
     }
 
     var totalPages = currentPage
     while (parser.nextToken() != JsonToken.END_OBJECT) {
-      if (parser.currentToken != JsonToken.FIELD_NAME) {
+      if (parser.currentToken() != JsonToken.PROPERTY_NAME) {
         continue
       }
 
@@ -597,10 +599,10 @@ class LastFmService(
   }
 
   private fun parseRecentTrackItems(
-    parser: com.fasterxml.jackson.core.JsonParser,
+    parser: tools.jackson.core.JsonParser,
     songs: MutableList<Song>,
   ) {
-    when (parser.currentToken) {
+    when (parser.currentToken()) {
       JsonToken.START_ARRAY -> {
         while (parser.nextToken() != JsonToken.END_ARRAY) {
           parseRecentTrackItem(parser)?.let(songs::add)
@@ -613,8 +615,8 @@ class LastFmService(
     }
   }
 
-  private fun parseRecentTrackItem(parser: com.fasterxml.jackson.core.JsonParser): Song? {
-    if (parser.currentToken != JsonToken.START_OBJECT) {
+  private fun parseRecentTrackItem(parser: tools.jackson.core.JsonParser): Song? {
+    if (parser.currentToken() != JsonToken.START_OBJECT) {
       parser.skipChildren()
       return null
     }
@@ -625,7 +627,7 @@ class LastFmService(
     var nowPlaying = false
 
     while (parser.nextToken() != JsonToken.END_OBJECT) {
-      if (parser.currentToken != JsonToken.FIELD_NAME) {
+      if (parser.currentToken() != JsonToken.PROPERTY_NAME) {
         continue
       }
 
@@ -653,15 +655,15 @@ class LastFmService(
     return Song(artist = artist, title = title, playedAtEpochSecond = playedAtEpochSecond)
   }
 
-  private fun parseRecentTrackNowPlaying(parser: com.fasterxml.jackson.core.JsonParser): Boolean {
-    if (parser.currentToken != JsonToken.START_OBJECT) {
+  private fun parseRecentTrackNowPlaying(parser: tools.jackson.core.JsonParser): Boolean {
+    if (parser.currentToken() != JsonToken.START_OBJECT) {
       parser.skipChildren()
       return false
     }
 
     var nowPlaying = false
     while (parser.nextToken() != JsonToken.END_OBJECT) {
-      if (parser.currentToken != JsonToken.FIELD_NAME) {
+      if (parser.currentToken() != JsonToken.PROPERTY_NAME) {
         continue
       }
 
@@ -676,12 +678,12 @@ class LastFmService(
     return nowPlaying
   }
 
-  private fun parseRecentTrackArtist(parser: com.fasterxml.jackson.core.JsonParser): String? {
-    return when (parser.currentToken) {
+  private fun parseRecentTrackArtist(parser: tools.jackson.core.JsonParser): String? {
+    return when (parser.currentToken()) {
       JsonToken.START_OBJECT -> {
         var artist: String? = null
         while (parser.nextToken() != JsonToken.END_OBJECT) {
-          if (parser.currentToken != JsonToken.FIELD_NAME) {
+          if (parser.currentToken() != JsonToken.PROPERTY_NAME) {
             continue
           }
 
@@ -703,15 +705,15 @@ class LastFmService(
     }
   }
 
-  private fun parseRecentTrackPlayedAt(parser: com.fasterxml.jackson.core.JsonParser): Long? {
-    if (parser.currentToken != JsonToken.START_OBJECT) {
+  private fun parseRecentTrackPlayedAt(parser: tools.jackson.core.JsonParser): Long? {
+    if (parser.currentToken() != JsonToken.START_OBJECT) {
       parser.skipChildren()
       return null
     }
 
     var playedAtEpochSecond: Long? = null
     while (parser.nextToken() != JsonToken.END_OBJECT) {
-      if (parser.currentToken != JsonToken.FIELD_NAME) {
+      if (parser.currentToken() != JsonToken.PROPERTY_NAME) {
         continue
       }
 

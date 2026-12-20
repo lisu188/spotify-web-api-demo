@@ -13,7 +13,7 @@ import jakarta.servlet.http.HttpServletResponse
 import java.security.SecureRandom
 import java.util.Base64
 import org.slf4j.LoggerFactory
-import org.springframework.boot.web.client.RestTemplateBuilder
+import org.springframework.boot.restclient.RestTemplateBuilder
 import org.springframework.http.HttpEntity
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
@@ -138,7 +138,7 @@ class SpotifyAuthenticationController(
           .withDefaultTimeouts()
           .basicAuthentication(Spotify.CLIENT_ID, Spotify.CLIENT_SECRET)
           .build()
-          .postForObject<AuthToken>(Spotify.TOKEN_URL, entity)
+          .postForObject<AuthToken>(Spotify.TOKEN_URL, entity) ?: return "redirect:/?auth=failed"
       logger.debug("Received AuthToken from Spotify (access token redacted).")
       val spotifyUserId = getCurrentUserId(authToken)
       if (spotifyUserId != null) {
@@ -184,7 +184,7 @@ class SpotifyAuthenticationController(
       createCookie(SPOTIFY_AUTH_STATE_COOKIE, state, request, AUTH_STATE_COOKIE_MAX_AGE_SECONDS),
     )
     val builder =
-      UriComponentsBuilder.fromHttpUrl(Spotify.AUTH_URL)
+      UriComponentsBuilder.fromUriString(Spotify.AUTH_URL)
         .queryParam("response_type", "code")
         .queryParam("client_id", Spotify.CLIENT_ID)
         .queryParam("scope", Spotify.SCOPES)

@@ -14,6 +14,7 @@ import com.github.tomakehurst.wiremock.core.WireMockConfiguration
 import com.lis.spotify.persistence.InMemorySpotifyTokenStore
 import com.lis.spotify.persistence.SpotifyTokenStore
 import com.lis.spotify.service.SpotifyAuthenticationService
+import java.net.HttpCookie
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertAll
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -23,10 +24,11 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.http.client.ClientHttpRequestFactorySettings
+import org.springframework.boot.http.client.HttpRedirects
+import org.springframework.boot.resttestclient.TestRestTemplate
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT
-import org.springframework.boot.test.web.client.TestRestTemplate
 import org.springframework.http.HttpEntity
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
@@ -36,6 +38,7 @@ import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 
 @SpringBootTest(webEnvironment = RANDOM_PORT)
+@AutoConfigureTestRestTemplate
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class SpotifyAuthenticationControllerIT
 @Autowired
@@ -93,9 +96,7 @@ constructor(
 
   @Test
   fun authorizeRedirectsToSpotifyAndSetsStateCookie() {
-    val noRedirect = rest.withRequestFactorySettings {
-      it.withRedirects(ClientHttpRequestFactorySettings.Redirects.DONT_FOLLOW)
-    }
+    val noRedirect = rest.withRedirects(HttpRedirects.DONT_FOLLOW)
 
     val response = noRedirect.getForEntity("/auth/spotify", String::class.java)
     val stateCookie =
@@ -144,9 +145,7 @@ constructor(
         ),
     )
 
-    val noRedirect = rest.withRequestFactorySettings {
-      it.withRedirects(ClientHttpRequestFactorySettings.Redirects.DONT_FOLLOW)
-    }
+    val noRedirect = rest.withRedirects(HttpRedirects.DONT_FOLLOW)
     val authorize = noRedirect.getForEntity("/auth/spotify", String::class.java)
     val stateCookie =
       authorize.headers["Set-Cookie"].orEmpty().first { it.contains("spotifyAuthState=") }
@@ -173,15 +172,19 @@ constructor(
         assertTrue(spotifyAuthenticationService.isAuthorizedSession(sessionId))
       },
       { assertNull(spotifyAuthenticationService.getAuthToken("cid")) },
-      { assertTrue(cookies.any { it.contains("spotifyAuthState=") && it.contains("Max-Age=0") }) },
+      {
+        val clearedState =
+          cookies.flatMap(HttpCookie::parse).single { it.name == "spotifyAuthState" }
+        assertEquals(0L, clearedState.maxAge)
+        assertEquals("/", clearedState.path)
+        assertTrue(clearedState.isHttpOnly)
+      },
     )
   }
 
   @Test
   fun callbackRejectsInvalidState() {
-    val noRedirect = rest.withRequestFactorySettings {
-      it.withRedirects(ClientHttpRequestFactorySettings.Redirects.DONT_FOLLOW)
-    }
+    val noRedirect = rest.withRedirects(HttpRedirects.DONT_FOLLOW)
     val headers = HttpHeaders()
     headers.add(HttpHeaders.COOKIE, "spotifyAuthState=expected")
 
