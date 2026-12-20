@@ -29,7 +29,7 @@ class SpotifyPlaylistService(var spotifyRestService: SpotifyRestService) {
   private fun trackUri(value: String): String {
     require(
       value.removePrefix("spotify:track:").isNotBlank() &&
-        (!value.startsWith("spotify:") || isUri(value))
+        (!value.startsWith("spotify:") || isUri(value)),
     ) {
       "Invalid track URI: $value"
     }

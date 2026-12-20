@@ -153,7 +153,7 @@ class SpotifyTopPlaylistsService(
     val existingPlaylists by
       lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         ConcurrentHashMap(
-          spotifyPlaylistService.getCurrentUserPlaylists(clientId).associateBy { it.name }
+          spotifyPlaylistService.getCurrentUserPlaylists(clientId).associateBy { it.name },
         )
       }
     progress(0, "Starting yearly playlist refresh")
@@ -239,7 +239,7 @@ class SpotifyTopPlaylistsService(
     val existingPlaylists by
       lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         ConcurrentHashMap(
-          spotifyPlaylistService.getCurrentUserPlaylists(clientId).associateBy { it.name }
+          spotifyPlaylistService.getCurrentUserPlaylists(clientId).associateBy { it.name },
         )
       }
     progress(0, "Scanning Last.fm history")
@@ -422,7 +422,7 @@ class SpotifyTopPlaylistsService(
           .thenByDescending { it.playCount }
           .thenBy { it.lastPlayedAtEpochSecond }
           .thenBy { it.song.artist.lowercase() }
-          .thenBy { it.song.title.lowercase() }
+          .thenBy { it.song.title.lowercase() },
       )
       .take(limit)
       .map { it.song }
@@ -430,7 +430,7 @@ class SpotifyTopPlaylistsService(
   }
 
   private fun buildForgottenObsessionStats(
-    scrobbles: List<Song>
+    scrobbles: List<Song>,
   ): ConcurrentHashMap<Pair<String, String>, ForgottenObsessionAggregate> {
     val stats = ConcurrentHashMap<Pair<String, String>, ForgottenObsessionAggregate>()
     accumulateForgottenObsessionStats(scrobbles, stats)

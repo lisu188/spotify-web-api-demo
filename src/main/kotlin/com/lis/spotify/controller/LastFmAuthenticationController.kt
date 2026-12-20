@@ -82,7 +82,7 @@ class LastFmAuthenticationController(private val lastFmAuthService: LastFmAuthen
         request,
         httpOnly = true,
         maxAgeSeconds = AUTH_STATE_COOKIE_MAX_AGE_SECONDS,
-      )
+      ),
     )
     val authUrl = lastFmAuthService.getAuthorizationUrl(state)
     logger.info("Redirecting user to Last.fm auth URL")

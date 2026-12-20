@@ -93,10 +93,9 @@ constructor(
 
   @Test
   fun authorizeRedirectsToSpotifyAndSetsStateCookie() {
-    val noRedirect =
-      rest.withRequestFactorySettings {
-        it.withRedirects(ClientHttpRequestFactorySettings.Redirects.DONT_FOLLOW)
-      }
+    val noRedirect = rest.withRequestFactorySettings {
+      it.withRedirects(ClientHttpRequestFactorySettings.Redirects.DONT_FOLLOW)
+    }
 
     val response = noRedirect.getForEntity("/auth/spotify", String::class.java)
     val stateCookie =
@@ -130,9 +129,9 @@ constructor(
                 "refresh_token":"refresh"
               }
               """
-                .trimIndent()
-            )
-        )
+                .trimIndent(),
+            ),
+        ),
     )
     stubFor(
       get(urlPathEqualTo("/v1/me"))
@@ -141,14 +140,13 @@ constructor(
           aResponse()
             .withStatus(200)
             .withHeader("Content-Type", "application/json")
-            .withBody("""{"id":"cid"}""")
-        )
+            .withBody("""{"id":"cid"}"""),
+        ),
     )
 
-    val noRedirect =
-      rest.withRequestFactorySettings {
-        it.withRedirects(ClientHttpRequestFactorySettings.Redirects.DONT_FOLLOW)
-      }
+    val noRedirect = rest.withRequestFactorySettings {
+      it.withRedirects(ClientHttpRequestFactorySettings.Redirects.DONT_FOLLOW)
+    }
     val authorize = noRedirect.getForEntity("/auth/spotify", String::class.java)
     val stateCookie =
       authorize.headers["Set-Cookie"].orEmpty().first { it.contains("spotifyAuthState=") }
@@ -181,10 +179,9 @@ constructor(
 
   @Test
   fun callbackRejectsInvalidState() {
-    val noRedirect =
-      rest.withRequestFactorySettings {
-        it.withRedirects(ClientHttpRequestFactorySettings.Redirects.DONT_FOLLOW)
-      }
+    val noRedirect = rest.withRequestFactorySettings {
+      it.withRedirects(ClientHttpRequestFactorySettings.Redirects.DONT_FOLLOW)
+    }
     val headers = HttpHeaders()
     headers.add(HttpHeaders.COOKIE, "spotifyAuthState=expected")
 

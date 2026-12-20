@@ -129,7 +129,7 @@ class SpotifyAuthenticationService(
         expires_in = existing?.expires_in ?: 0,
         refresh_token = refreshToken,
         clientId = clientId,
-      )
+      ),
     )
   }
 

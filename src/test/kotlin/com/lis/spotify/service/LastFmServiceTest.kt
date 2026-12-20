@@ -182,7 +182,7 @@ class LastFmServiceTest {
         payloadJson = """{"totalPages":1,"songs":[{"artist":"A","title":"T1"}]}""",
         updatedAt = Instant.parse("2026-04-08T10:00:00Z"),
         expiresAt = Instant.parse("2026-04-15T10:00:00Z"),
-      )
+      ),
     )
     val service =
       service(
@@ -494,7 +494,7 @@ class LastFmServiceTest {
                   "url" to "https://www.last.fm/music/Slayer",
                 ),
               ),
-          )
+          ),
       )
 
     val result = service.libraryArtists(" lisek188 ", page = 2, limit = 100)
@@ -567,9 +567,9 @@ class LastFmServiceTest {
                     "playcount" to (currentPage * 10).toString(),
                     "mbid" to "",
                     "url" to "https://www.last.fm/music/Artist+$currentPage",
-                  )
+                  ),
                 ),
-            )
+            ),
         )
       }
 
@@ -603,7 +603,7 @@ class LastFmServiceTest {
             mapOf(
               "@attr" to mapOf("page" to "$currentPage", "totalPages" to "3", "total" to "3"),
               "artist" to mapOf("name" to "Artist $currentPage", "playcount" to "10"),
-            )
+            ),
         )
       }
     val executor = Executors.newFixedThreadPool(2)
@@ -650,7 +650,7 @@ class LastFmServiceTest {
             mapOf(
               "@attr" to mapOf("page" to "$currentPage", "totalPages" to "3", "total" to "3"),
               "artist" to mapOf("name" to "Artist $currentPage", "playcount" to "10"),
-            )
+            ),
         )
       }
     val spotify = mockk<SpotifyAuthenticationService>()
@@ -667,7 +667,7 @@ class LastFmServiceTest {
         .submit {
           mvc
             .perform(
-              get("/api/lastfm/users/LOGIN/library").cookie(Cookie("clientId", "session_test"))
+              get("/api/lastfm/users/LOGIN/library").cookie(Cookie("clientId", "session_test")),
             )
             .andExpect(status().isServiceUnavailable())
             .andExpect(header().string("Retry-After", "1"))
@@ -743,7 +743,7 @@ class LastFmServiceTest {
           mapOf(
             "@attr" to mapOf("page" to "1", "totalPages" to "1", "total" to "1"),
             "artist" to mapOf("name" to "Recovered Artist", "playcount" to "10"),
-          )
+          ),
       )
 
     assertEquals("Recovered Artist", service.libraryExport("lisek188").artists.single().name)
@@ -763,7 +763,7 @@ class LastFmServiceTest {
             mapOf(
               "@attr" to mapOf("page" to "$currentPage", "totalPages" to "50", "total" to "50"),
               "artist" to mapOf("name" to "Artist $currentPage", "playcount" to "10"),
-            )
+            ),
         )
       }
 
@@ -790,7 +790,7 @@ class LastFmServiceTest {
                 "total" to "10200",
               ),
             "artist" to emptyList<Map<String, String>>(),
-          )
+          ),
       )
 
     val error = assertThrows(LastFmException::class.java) { service.libraryExport("lisek188") }
@@ -814,9 +814,9 @@ class LastFmServiceTest {
                   "name" to "Signal",
                   "match" to "0.81",
                   "artist" to mapOf("name" to "Artist B"),
-                )
-              )
-          )
+                ),
+              ),
+          ),
       )
 
     val first = service.trackSimilar("Artist A", "Seed Song", 5)
@@ -840,8 +840,8 @@ class LastFmServiceTest {
               listOf(
                 mapOf("name" to "Night Swim", "match" to "0.55"),
                 mapOf("name" to "Afterglow", "match" to 0.42),
-              )
-          )
+              ),
+          ),
       )
 
     val result = service.artistSimilar("Artist A", 5)
@@ -946,7 +946,7 @@ class LastFmServiceTest {
                 song.playedAtEpochSecond?.let { put("date", mapOf("uts" to it.toString())) }
               }
             },
-        )
+        ),
     )
   }
 

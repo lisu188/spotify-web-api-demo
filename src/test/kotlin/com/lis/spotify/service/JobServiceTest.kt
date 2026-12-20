@@ -369,7 +369,7 @@ class JobServiceTest {
           PrivateMoodPlaylistResult("Surge", "Private Mood - Surge", "surge-id", 8, 14),
           PrivateMoodPlaylistResult("Night Drift", "Private Mood - Night Drift", "night-id", 6, 10),
           PrivateMoodPlaylistResult("Frontier", "Private Mood - Frontier", "frontier-id", 15, 24),
-        )
+        ),
       )
     val service = JobService(playlistService, privateMoodTaxonomyService, jobStatusStore, scheduler)
 

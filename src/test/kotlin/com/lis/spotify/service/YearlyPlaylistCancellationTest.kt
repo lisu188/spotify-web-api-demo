@@ -34,10 +34,12 @@ class YearlyPlaylistCancellationTest {
       val rest =
         SpotifyRestService(
           RestTemplateBuilder()
-            .additionalInterceptors({ request, body, execution ->
-              if (request.method != HttpMethod.GET) writes.incrementAndGet()
-              execution.execute(request, body)
-            }),
+            .additionalInterceptors(
+              { request, body, execution ->
+                if (request.method != HttpMethod.GET) writes.incrementAndGet()
+                execution.execute(request, body)
+              },
+            ),
           auth,
         )
       val server = MockRestServiceServer.createServer(rest.restTemplate)
@@ -48,7 +50,7 @@ class YearlyPlaylistCancellationTest {
           withSuccess(
             """{"items":[{"id":"playlist-2024","name":"LAST.FM 2024"}],"next":null}""",
             MediaType.APPLICATION_JSON,
-          )
+          ),
         )
       if (duringDeduplication) {
         server

@@ -83,7 +83,7 @@ constructor(
     wireMockReset()
     spotifyAuthenticationService.clearCache()
     spotifyAuthenticationService.setAuthToken(
-      AuthToken("access", "Bearer", "scope", 3600, "refresh", TEST_SESSION_ID)
+      AuthToken("access", "Bearer", "scope", 3600, "refresh", TEST_SESSION_ID),
     )
     clearMocks(playlistService, privateMoodTaxonomyService, lastFmAuthenticationService)
     every { playlistService.updateYearlyPlaylists(any(), any(), any(), any()) } returns Unit
@@ -106,7 +106,7 @@ constructor(
           PrivateMoodPlaylistResult("Surge", "Private Mood - Surge", "surge-id", 8, 14),
           PrivateMoodPlaylistResult("Night Drift", "Private Mood - Night Drift", "night-id", 6, 9),
           PrivateMoodPlaylistResult("Frontier", "Private Mood - Frontier", "frontier-id", 15, 24),
-        )
+        ),
       )
     every { playlistService.updateTopPlaylists(any()) } returns emptyList()
     every { lastFmAuthenticationService.isAuthorized("login", "lastfm-token") } returns true
@@ -268,7 +268,7 @@ constructor(
               9,
             ),
             PrivateMoodPlaylistResult("Frontier", "Private Mood - Frontier", "frontier-id", 15, 24),
-          )
+          ),
         )
       return svc
     }

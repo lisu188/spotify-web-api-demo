@@ -137,7 +137,7 @@ class SpotifyAuthenticationServiceTest {
       StoredSpotifyAuthToken.fromAuthToken(
         AuthToken("access", "Bearer", "scope", 3600, "refresh", sessionId),
         Instant.now(),
-      )
+      ),
     )
     val readStarted = CountDownLatch(1)
     val finishRead = CountDownLatch(1)
@@ -159,12 +159,11 @@ class SpotifyAuthenticationServiceTest {
     Executors.newFixedThreadPool(2).use { executor ->
       val reading = executor.submit<AuthToken?> { concurrentService.getAuthToken(sessionId) }
       assertTrue(readStarted.await(5, TimeUnit.SECONDS))
-      val revoking =
-        executor.submit {
-          logoutStarted.countDown()
-          concurrentService.revokeSession(sessionId)
-          logoutCompleted.countDown()
-        }
+      val revoking = executor.submit {
+        logoutStarted.countDown()
+        concurrentService.revokeSession(sessionId)
+        logoutCompleted.countDown()
+      }
       try {
         assertTrue(logoutStarted.await(5, TimeUnit.SECONDS))
         assertFalse(logoutCompleted.await(100, TimeUnit.MILLISECONDS))

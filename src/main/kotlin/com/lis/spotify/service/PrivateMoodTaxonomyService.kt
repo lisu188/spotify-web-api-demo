@@ -103,7 +103,7 @@ class PrivateMoodTaxonomyService(
     val existingPlaylists by
       lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         ConcurrentHashMap(
-          spotifyPlaylistService.getCurrentUserPlaylists(clientId).associateBy { it.name }
+          spotifyPlaylistService.getCurrentUserPlaylists(clientId).associateBy { it.name },
         )
       }
 
@@ -166,7 +166,7 @@ class PrivateMoodTaxonomyService(
           happyBaseCandidates +
           sadBaseCandidates +
           surgeBaseCandidates +
-          nightDriftBaseCandidates
+          nightDriftBaseCandidates,
       )
     val anchorCandidates =
       rerankPrivateMoodCandidatesByLyrics(
@@ -283,7 +283,7 @@ class PrivateMoodTaxonomyService(
     progress(100, "Private mood taxonomy refreshed")
     val result =
       PrivateMoodTaxonomyResult(
-        PrivateMoodPlaylistKind.entries.mapNotNull { playlistResultsByKind[it] }
+        PrivateMoodPlaylistKind.entries.mapNotNull { playlistResultsByKind[it] },
       )
     logger.info(
       "Private mood taxonomy refreshed for {} -> {}",
@@ -619,7 +619,7 @@ class PrivateMoodTaxonomyService(
   }
 
   private fun buildPrivateMoodLyricsProfiles(
-    candidates: Collection<PrivateMoodCandidateSong>
+    candidates: Collection<PrivateMoodCandidateSong>,
   ): Map<Pair<String, String>, PrivateMoodLyricsProfile> {
     return lyricsService.buildPrivateMoodLyricsProfiles(candidates.map { it.song }) { lyrics ->
       analyzePrivateMoodLyrics(lyrics)
@@ -715,7 +715,7 @@ class PrivateMoodTaxonomyService(
         candidate.copy(
           score =
             lyricScore * PRIVATE_MOOD_LYRIC_SCORE_WEIGHT +
-              candidate.score * PRIVATE_MOOD_FALLBACK_SCORE_WEIGHT
+              candidate.score * PRIVATE_MOOD_FALLBACK_SCORE_WEIGHT,
         )
       }
       .sortedWith(privateMoodCandidateComparator())
@@ -743,23 +743,21 @@ class PrivateMoodTaxonomyService(
     anchorCandidates: List<PrivateMoodCandidateSong>,
     playlistSize: Int,
   ): List<PrivateMoodCandidateSong> {
-    val coreSongs =
-      buildList {
-          addAll(spotifySignals.longTermSongs)
-          addAll(anchorCandidates.map { it.song })
-          addAll(spotifySignals.midTermSongs)
-        }
-        .distinctBy { it.normalizedKey() }
-        .take(PRIVATE_MOOD_FRONTIER_TRACK_SEED_LIMIT)
-    val coreArtists =
-      buildList {
-          addAll(coreSongs.map { it.artist })
-          addAll(spotifySignals.longTermSongs.map { it.artist })
-        }
-        .map { it.trim() }
-        .filter { it.isNotBlank() }
-        .distinctBy { it.lowercase() }
-        .take(PRIVATE_MOOD_FRONTIER_ARTIST_SEED_LIMIT)
+    val coreSongs = buildList {
+      addAll(spotifySignals.longTermSongs)
+      addAll(anchorCandidates.map { it.song })
+      addAll(spotifySignals.midTermSongs)
+    }
+      .distinctBy { it.normalizedKey() }
+      .take(PRIVATE_MOOD_FRONTIER_TRACK_SEED_LIMIT)
+    val coreArtists = buildList {
+      addAll(coreSongs.map { it.artist })
+      addAll(spotifySignals.longTermSongs.map { it.artist })
+    }
+      .map { it.trim() }
+      .filter { it.isNotBlank() }
+      .distinctBy { it.lowercase() }
+      .take(PRIVATE_MOOD_FRONTIER_ARTIST_SEED_LIMIT)
 
     val similarArtistScores = LinkedHashMap<String, Double>()
     coreArtists.forEach { artist ->

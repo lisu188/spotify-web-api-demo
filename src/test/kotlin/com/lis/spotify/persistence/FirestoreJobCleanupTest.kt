@@ -64,7 +64,7 @@ class FirestoreJobCleanupTest {
     every { firestore.runTransaction(any<Transaction.Function<Boolean>>()) } answers
       {
         ApiFutures.immediateFuture(
-          firstArg<Transaction.Function<Boolean>>().updateCallback(transaction)
+          firstArg<Transaction.Function<Boolean>>().updateCallback(transaction),
         )
       }
     return Fixture(FirestoreJobStatusStore(firestore), transaction, document)

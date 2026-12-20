@@ -79,10 +79,10 @@ class LastFmHistoryService(restTemplateBuilder: RestTemplateBuilder = RestTempla
     return runBlocking(Dispatchers.IO) {
       months.chunked(MONTHLY_PARALLELISM).flatMap { batch ->
         coroutineScope {
-            batch.map { month ->
-              async(Dispatchers.IO) { monthlyArtistSummary(normalizedUser, month, limit) }
-            }
+          batch.map { month ->
+            async(Dispatchers.IO) { monthlyArtistSummary(normalizedUser, month, limit) }
           }
+        }
           .awaitAll()
       }
     }

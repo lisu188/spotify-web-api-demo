@@ -196,16 +196,16 @@ class LyricsServiceTest {
                       """
                       {"assessments":[{"id":"song-0","anchorScore":1,"happyScore":9,"sadScore":0.5,"surgeScore":4,"nightDriftScore":0.5,"frontierScore":1.5,"coverageScore":8,"tokenCount":4}]}
                       """
-                        .trimIndent()
-                  )
-              )
-            )
+                        .trimIndent(),
+                  ),
+              ),
+            ),
         )
       }
 
     val profiles =
       service.buildPrivateMoodLyricsProfiles(
-        listOf(Song("Artist A", "Song A"), Song("Artist B", "Song B"))
+        listOf(Song("Artist A", "Song A"), Song("Artist B", "Song B")),
       ) { lyrics ->
         if (lyrics.contains("lonely", ignoreCase = true)) {
           PrivateMoodTaxonomyService.PrivateMoodLyricsProfile(
@@ -311,10 +311,10 @@ class LyricsServiceTest {
                       """
                       {"assessments":[{"id":"song-0","anchorScore":1,"happyScore":9,"sadScore":0.5,"surgeScore":4,"nightDriftScore":0.5,"frontierScore":1.5,"coverageScore":8,"tokenCount":4}]}
                       """
-                        .trimIndent()
-                  )
-              )
-            )
+                        .trimIndent(),
+                  ),
+              ),
+            ),
         )
       }
 
@@ -449,7 +449,7 @@ class LyricsServiceTest {
 
     val profiles =
       service.buildPrivateMoodLyricsProfiles(
-        listOf(Song("Artist A", "Song A"), Song("Artist B", "Song B"))
+        listOf(Song("Artist A", "Song A"), Song("Artist B", "Song B")),
       ) {
         PrivateMoodTaxonomyService.PrivateMoodLyricsProfile.empty()
       }

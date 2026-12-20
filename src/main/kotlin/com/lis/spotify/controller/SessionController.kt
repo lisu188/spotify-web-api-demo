@@ -51,7 +51,7 @@ class SessionController(
                 AppEnvironment.LastFm.API_SECRET.isNotBlank()
             }
             .getOrDefault(false),
-        )
+        ),
       )
 
   @PostMapping("/api/logout")
@@ -70,7 +70,7 @@ class SessionController(
           isHttpOnly = true
           secure = WebSecurity.secureCookies(request)
           setAttribute("SameSite", "Lax")
-        }
+        },
       )
     }
     return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build()

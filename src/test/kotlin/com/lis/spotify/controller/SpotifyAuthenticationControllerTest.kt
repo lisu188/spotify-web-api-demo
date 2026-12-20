@@ -83,7 +83,7 @@ class SpotifyAuthenticationControllerTest {
             !it.secure &&
             it.maxAge == 300 &&
             it.value.isNotBlank()
-        }
+        },
       )
     }
   }
@@ -131,12 +131,12 @@ class SpotifyAuthenticationControllerTest {
             it.isHttpOnly &&
             !it.secure &&
             it.value == "session_cid"
-        }
+        },
       )
     }
     verify {
       response.addCookie(
-        match { it.name == "spotifyAuthState" && it.path == "/" && it.maxAge == 0 && !it.secure }
+        match { it.name == "spotifyAuthState" && it.path == "/" && it.maxAge == 0 && !it.secure },
       )
     }
   }
@@ -193,7 +193,7 @@ class SpotifyAuthenticationControllerTest {
     assertEquals("redirect:/?auth=invalid-state", result)
     verify {
       response.addCookie(
-        match { it.name == "spotifyAuthState" && it.maxAge == 0 && it.path == "/" && !it.secure }
+        match { it.name == "spotifyAuthState" && it.maxAge == 0 && it.path == "/" && !it.secure },
       )
     }
   }

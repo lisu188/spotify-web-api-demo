@@ -11,7 +11,7 @@ import org.springframework.context.annotation.Configuration
 
 @Configuration(proxyBeanMethods = false)
 class AppStateStoreConfiguration(
-  @Value("\${firestore.project-id:}") private val firestoreProjectId: String
+  @Value("\${firestore.project-id:}") private val firestoreProjectId: String,
 ) {
   private val logger = LoggerFactory.getLogger(AppStateStoreConfiguration::class.java)
 
@@ -40,7 +40,7 @@ class AppStateStoreConfiguration(
       )
     } else {
       logger.info(
-        "Initializing Firestore-backed app state stores with Application Default Credentials"
+        "Initializing Firestore-backed app state stores with Application Default Credentials",
       )
     }
     return builder.build().service

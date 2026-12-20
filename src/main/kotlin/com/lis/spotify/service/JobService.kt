@@ -307,7 +307,7 @@ class JobService(
           state = JobState.FAILED,
           message = "Playlist job could not be scheduled",
           updatedAt = Instant.now(clock),
-        )
+        ),
       )
     } catch (persistenceFailure: Exception) {
       if (persistenceFailure !== schedulingFailure) {
@@ -401,7 +401,7 @@ class JobService(
   }
 
   private fun forgottenObsessionsCompletionMessage(
-    result: ForgottenObsessionsPlaylistResult
+    result: ForgottenObsessionsPlaylistResult,
   ): String {
     return if (result.spotifyMatchCount > result.playlistTrackCount) {
       "Forgotten obsessions playlist refreshed (${result.playlistTrackCount} of ${result.spotifyMatchCount} Spotify matches)"

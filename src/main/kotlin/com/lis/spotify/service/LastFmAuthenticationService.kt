@@ -41,7 +41,7 @@ class LastFmAuthenticationService(
     val now = Instant.now(clock)
     sessionCache[login] = sessionKey
     lastFmSessionStore.save(
-      StoredLastFmSession(login = login, sessionKey = sessionKey, updatedAt = now)
+      StoredLastFmSession(login = login, sessionKey = sessionKey, updatedAt = now),
     )
     logger.info("Stored session for {}", login)
   }
