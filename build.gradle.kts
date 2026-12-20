@@ -1,6 +1,6 @@
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
-val kotlinVersion = "2.4.21"
+val kotlinVersion = "2.5.0"
 val javaVersion = (project.findProperty("javaVersion") as String?)?.toInt() ?: 21
 
 plugins {
@@ -75,6 +75,13 @@ tasks.jar { enabled = false }
 
 // Configure ktfmt to use Google Style
 ktfmt { googleStyle() }
+
+// The formatter uses Kotlin compiler internals. Keep its parser on the ABI ktfmt 0.65 uses.
+configurations.named("ktfmt") {
+  resolutionStrategy.eachDependency {
+    if (requested.group == "org.jetbrains.kotlin") useVersion("2.4.10")
+  }
+}
 
 tasks.jacocoTestReport {
   dependsOn(tasks.test)
