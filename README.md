@@ -171,7 +171,8 @@ Document expectations:
 
 - `jobs/{jobId}` should store `jobId`, `state`, `progressPercent`, `message`,
   `redirectUrl`, `clientId`, `lastFmLogin`, `createdAt`, `updatedAt`, and
-  `expiresAt`
+  `expiresAt`. Completed jobs can also include `playlistIds` and the matching
+  `playlistNames` in display order. Older records without names still work.
 - `spotifyAuthTokens/{clientId}` should store `clientId`, `access_token`,
   `refresh_token`, `token_type`, `scope`, `expiresAt`, and `updatedAt`
 - `lastFmSessions/{login}` should store `login`, `sessionKey`, and `updatedAt`
@@ -278,10 +279,17 @@ access or refresh tokens.
 
 ## Workflow Notes
 
-Enter your Last.fm login on the main page and click **LAST.FM** to refresh yearly
-playlists. The refresh runs in the background and shows progress in the UI.
-The current flow preserves the login across Last.fm auth redirects so the retry
-path can continue after the user authorizes access.
+Connect Spotify, enter your Last.fm username and wait for verification.
+Press Enter in the username field or select **Build yearly playlists**. If
+Last.fm asks you to connect, authorize the account and start the build again.
+The studio remembers your username across the redirect.
+
+The background job updates public Spotify playlists named `LAST.FM <year>`
+and `LAST.FM` for all-time favorites. It reuses existing playlists by name,
+skips periods without Spotify matches, and shows the updated playlists with
+links and embedded players. Reloading the same tab resumes progress checks.
+If the connection drops, **Check progress again** checks the existing job
+without starting a second build.
 
 Use **PRIVATE MOOD TAXONOMY** to build six private playlists from deterministic
 Spotify + Last.fm listening heuristics, then rerank the mood playlists using
@@ -402,8 +410,11 @@ from creating duplicate named playlists within the current single instance.
 ## Yearly generation concurrency
 
 Yearly generation processes four years at a time and selects up to the latest
-250 Last.fm scrobbles from each year, from 2005 through the current year. This
-preserves the existing selection; it is not a full-year play-count ranking.
+250 Last.fm scrobbles from each year, from 2005 through the current year.
+After the yearly updates, the job reads up to seven pages of 50 tracks from
+[Last.fm's overall chart](https://www.last.fm/api/show/user.getTopTracks)
+for the all-time playlist. The job validates the pages before updating that
+playlist. An incomplete chart leaves the previous all-time playlist intact.
 
 The spotify.search.max-parallelism setting (environment variable
 SPOTIFY_SEARCH_MAX_PARALLELISM) defaults to **8**. It limits upstream search

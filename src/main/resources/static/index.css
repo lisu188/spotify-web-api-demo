@@ -251,7 +251,7 @@ footer > span { margin-left: auto; font-size: 9px; }
 .connection-copy p { margin-top: 4px; color: var(--muted); font-size: 12px; }
 .connection[data-state="connected"] .connection-copy strong { color: var(--green); }
 .connection[data-state="error"] .connection-copy strong, .connection[data-state="unconfigured"] .connection-copy strong { color: #efbd92; }
-.connection-actions { display: flex; align-items: center; flex-shrink: 0; gap: 18px; }
+.connection-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 18px; }
 button.subtle-link { background: none; border: 0; padding: 0; }
 .service-label { gap: 10px; }
 .band-panel form { margin-top: 30px; }

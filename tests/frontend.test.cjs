@@ -75,6 +75,7 @@ test('Session loading blocks every playlist mutation; disconnected visitors get 
   respond();
   await page.locator('#connectSpotify').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#connectSpotify').getAttribute('href'), '/auth/spotify');
+  assert.equal(await page.locator('#reconnectSpotify').isHidden(), true);
   assert.equal(await page.locator('#disconnectSpotify').isVisible(), false);
   assert.equal(await page.locator('#top').isDisabled(), true);
   await fs.mkdir(artifacts, { recursive: true });
@@ -114,6 +115,12 @@ test('Spotify renders named players and replaces previous results on retry', asy
   await page.locator('#top').click();
   await page.waitForFunction(() => document.querySelectorAll('#spotifyTop iframe').length === 4);
   assert.deepEqual(await page.locator('#spotifyTop h3').allTextContents(), ['Short Term', 'Mid Term', 'Long Term', 'Mixed Term']);
+  assert.equal(await page.locator('#resultsCount').textContent(), '4 PLAYLISTS');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'results-heading');
+  await page.waitForFunction(() => {
+    const heading = document.getElementById('results-heading').getBoundingClientRect();
+    return heading.top >= 0 && heading.bottom < innerHeight;
+  });
   assert.ok((await page.locator('#spotifyTop iframe').evaluateAll(elements => elements.map(element => element.title))).every(Boolean));
   await enabled(page, 'top');
   await page.locator('#top').click();
@@ -214,6 +221,61 @@ test('An old validation response cannot enable a changed username', async t => {
   release();
   await page.waitForTimeout(100);
   assert.equal(await page.locator('#lastfm').isDisabled(), true);
+});
+
+test('Enter starts a single verified yearly build and shows named all-time and yearly results', async t => {
+  const page = await createPage(t);
+  let starts = 0;
+  let polls = 0;
+  await page.route('**/jobs', route => {
+    assertPost(route);
+    starts++;
+    assert.deepEqual(route.request().postDataJSON(), { lastFmLogin: 'musiclover' });
+    return route.fulfill({ status: 202, json: { jobId: 'history' } });
+  });
+  await page.route('**/jobs/history', route => {
+    polls++;
+    return route.fulfill({ json: polls === 1 ? { state: 'QUEUED', message: 'Queued' } : {
+      state: 'COMPLETED', progressPercent: 100, message: 'Updated 2 Last.fm playlists.',
+      playlistIds: ['all', 'year'], playlistNames: ['LAST.FM', 'LAST.FM 2024']
+    } });
+  });
+  await ready(page);
+  assert.equal(await page.locator('#reconnectSpotify').isVisible(), true);
+  assert.equal(await page.locator('#reconnectSpotify').getAttribute('href'), '/auth/spotify');
+  await page.locator('#lastFmId').press('Enter');
+  assert.equal(starts, 0);
+  await validUsername(page);
+  await page.locator('#lastFmId').press('Enter');
+  await page.waitForFunction(() => document.getElementById('lastfmStatus').textContent === 'Queued');
+  assert.equal(await page.locator('#lastfmProgressBar').getAttribute('aria-valuenow'), null);
+  assert.equal(await page.locator('#progressValue').textContent(), '');
+  assert.equal(await page.locator('#reconnectSpotify').isHidden(), true);
+  await page.waitForFunction(() => document.querySelectorAll('#yearlyPlaylists iframe').length === 2);
+  assert.deepEqual(await page.locator('#yearlyPlaylists h3').allTextContents(), ['LAST.FM', 'LAST.FM 2024']);
+  assert.equal(await page.locator('#yearlyPlaylists a').first().getAttribute('href'), 'https://open.spotify.com/playlist/all');
+  assert.equal(await page.locator('#resultsCount').textContent(), '2 PLAYLISTS');
+  assert.equal(await page.locator('#lastfmProgressBar').getAttribute('aria-valuenow'), '100');
+  assert.equal(await page.locator('#reconnectSpotify').isVisible(), true);
+  assert.equal(starts, 1);
+});
+
+test('Result counts include each displayed player and update when a group becomes empty', async t => {
+  const page = await createPage(t);
+  let attempts = 0;
+  await page.route('**/updateTopPlaylists', route => route.fulfill({ json: ++attempts === 1 ? ['one', 'one'] : [] }));
+  await page.route('**/bandPlaylist', route => route.fulfill({ body: 'band1', contentType: 'text/plain' }));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await ready(page);
+  await page.locator('#top').click();
+  await page.waitForFunction(() => document.getElementById('resultsCount').textContent === '1 PLAYLIST');
+  await page.locator('#bandNames').fill('Portishead, Radiohead');
+  await page.locator('#bandNames').press('Enter');
+  await page.waitForFunction(() => document.getElementById('resultsCount').textContent === '2 PLAYLISTS');
+  await page.locator('#top').click();
+  await page.waitForFunction(() => document.getElementById('resultsCount').textContent === '1 PLAYLIST');
+  assert.equal(await page.locator('#bandPlaylists iframe').count(), 1);
+  assert.equal(await page.locator('#spotifyTop iframe').count(), 0);
 });
 
 for (const flow of [
