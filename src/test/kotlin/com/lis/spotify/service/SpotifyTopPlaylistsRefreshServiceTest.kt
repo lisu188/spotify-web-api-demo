@@ -5,8 +5,13 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -14,8 +19,89 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.springframework.scheduling.TaskScheduler
 
 class SpotifyTopPlaylistsRefreshServiceTest {
+  private val scheduler = mockk<TaskScheduler>()
+  private val interval = Duration.ofMinutes(30)
+  private val clock = Clock.fixed(Instant.parse("2026-01-01T10:00:00Z"), ZoneOffset.UTC)
+  private val state = InMemoryRefreshStateStore()
+
+  private fun createService(
+    authService: SpotifyAuthenticationService = mockk(relaxed = true),
+    playlists: SpotifyTopPlaylistsService = mockk(relaxed = true),
+    refreshStateStore: InMemoryRefreshStateStore = state,
+    clientId: String = "cid",
+    token: String = "refresh-token",
+    enabled: Boolean = true,
+    onStartup: Boolean = true,
+    delay: Duration = interval,
+  ) =
+    SpotifyTopPlaylistsRefreshService(
+      spotifyAuthenticationService = authService,
+      spotifyTopPlaylistsService = playlists,
+      refreshStateStore = refreshStateStore,
+      refreshEnabled = enabled,
+      refreshClientId = clientId,
+      refreshToken = token,
+      refreshOnStartupEnabled = onStartup,
+      refreshTriggerToken = "secret",
+      scheduler = scheduler,
+      refreshInterval = delay,
+      clock = clock,
+    )
+
+  @Test
+  fun startupRegistersOneImmediateTaskWithoutRunningOnTheReadyThread() {
+    val task = slot<Runnable>()
+    every { scheduler.scheduleWithFixedDelay(capture(task), clock.instant(), interval) } returns
+      mockk()
+
+    val auth = mockk<SpotifyAuthenticationService>(relaxed = true)
+    every { auth.refreshToken(any()) } returns true
+    createService(authService = auth).scheduleRefreshes()
+
+    verify(exactly = 1) { scheduler.scheduleWithFixedDelay(any(), any<Instant>(), any<Duration>()) }
+    assertNull(state.getTopPlaylists())
+    task.captured.run()
+    assertEquals("COMPLETED", state.getTopPlaylists()?.lastStatus)
+    assertEquals(clock.instant(), state.getTopPlaylists()?.lastCompletedAt)
+  }
+
+  @Test
+  fun disablingStartupDelaysTheFirstRefreshByOneFullInterval() {
+    val firstRun = clock.instant().plus(interval)
+    every { scheduler.scheduleWithFixedDelay(any(), firstRun, interval) } returns mockk()
+
+    createService(onStartup = false).scheduleRefreshes()
+
+    verify(exactly = 1) { scheduler.scheduleWithFixedDelay(any(), firstRun, interval) }
+    assertNull(state.getTopPlaylists())
+  }
+
+  @Test
+  fun disabledRefreshDoesNotScheduleWork() {
+    createService(enabled = false).scheduleRefreshes()
+    verify(exactly = 0) { scheduler.scheduleWithFixedDelay(any(), any<Instant>(), any<Duration>()) }
+    assertNull(state.getTopPlaylists())
+  }
+
+  @Test
+  fun schedulerRejectionDoesNotFailStartupOrRecordAPhantomRun() {
+    every { scheduler.scheduleWithFixedDelay(any(), any<Instant>(), any<Duration>()) } throws
+      RejectedExecutionException()
+    createService().scheduleRefreshes()
+    assertNull(state.getTopPlaylists())
+  }
+
+  @Test
+  fun invalidRefreshIntervalCannotStartATightLoop() {
+    assertThrows<IllegalArgumentException> {
+      createService(delay = Duration.ZERO).scheduleRefreshes()
+    }
+  }
+
   @Test
   fun refreshConfiguredPlaylistsUsesConfiguredRefreshToken() {
     val authService = mockk<SpotifyAuthenticationService>(relaxed = true)
@@ -25,17 +111,7 @@ class SpotifyTopPlaylistsRefreshServiceTest {
     every { authService.refreshToken(capture(cacheClientId)) } returns true
     every { topPlaylistsService.updateTopPlaylists(any()) } returns listOf("playlist-1")
 
-    val service =
-      SpotifyTopPlaylistsRefreshService(
-        spotifyAuthenticationService = authService,
-        spotifyTopPlaylistsService = topPlaylistsService,
-        refreshStateStore = refreshStateStore,
-        refreshEnabled = true,
-        refreshClientId = "cid",
-        refreshToken = "refresh-token",
-        refreshOnStartupEnabled = true,
-        refreshTriggerToken = "secret",
-      )
+    val service = createService(authService, topPlaylistsService, refreshStateStore)
 
     service.refreshConfiguredPlaylists("test")
 
@@ -62,17 +138,7 @@ class SpotifyTopPlaylistsRefreshServiceTest {
     val cacheClientId = slot<String>()
     every { authService.refreshToken(capture(cacheClientId)) } returns false
 
-    val service =
-      SpotifyTopPlaylistsRefreshService(
-        spotifyAuthenticationService = authService,
-        spotifyTopPlaylistsService = topPlaylistsService,
-        refreshStateStore = refreshStateStore,
-        refreshEnabled = true,
-        refreshClientId = "cid",
-        refreshToken = "refresh-token",
-        refreshOnStartupEnabled = true,
-        refreshTriggerToken = "secret",
-      )
+    val service = createService(authService, topPlaylistsService, refreshStateStore)
 
     service.refreshConfiguredPlaylists("test")
 
@@ -101,17 +167,7 @@ class SpotifyTopPlaylistsRefreshServiceTest {
         listOf("playlist-1")
       }
 
-    val service =
-      SpotifyTopPlaylistsRefreshService(
-        spotifyAuthenticationService = authService,
-        spotifyTopPlaylistsService = topPlaylistsService,
-        refreshStateStore = refreshStateStore,
-        refreshEnabled = true,
-        refreshClientId = "cid",
-        refreshToken = "refresh-token",
-        refreshOnStartupEnabled = true,
-        refreshTriggerToken = "secret",
-      )
+    val service = createService(authService, topPlaylistsService, refreshStateStore)
 
     val executor = Executors.newSingleThreadExecutor()
     try {
@@ -134,17 +190,7 @@ class SpotifyTopPlaylistsRefreshServiceTest {
 
   @Test
   fun isTriggerAuthorizedMatchesConfiguredToken() {
-    val service =
-      SpotifyTopPlaylistsRefreshService(
-        spotifyAuthenticationService = mockk(relaxed = true),
-        spotifyTopPlaylistsService = mockk(relaxed = true),
-        refreshStateStore = InMemoryRefreshStateStore(),
-        refreshEnabled = true,
-        refreshClientId = "cid",
-        refreshToken = "refresh-token",
-        refreshOnStartupEnabled = true,
-        refreshTriggerToken = "secret",
-      )
+    val service = createService()
 
     assertTrue(service.isTriggerAuthorized("secret"))
     assertFalse(service.isTriggerAuthorized("wrong"))
@@ -153,17 +199,7 @@ class SpotifyTopPlaylistsRefreshServiceTest {
   @Test
   fun refreshConfiguredPlaylistsSkipsWhenCredentialsMissing() {
     val refreshStateStore = InMemoryRefreshStateStore()
-    val service =
-      SpotifyTopPlaylistsRefreshService(
-        spotifyAuthenticationService = mockk(relaxed = true),
-        spotifyTopPlaylistsService = mockk(relaxed = true),
-        refreshStateStore = refreshStateStore,
-        refreshEnabled = true,
-        refreshClientId = "",
-        refreshToken = "",
-        refreshOnStartupEnabled = true,
-        refreshTriggerToken = "secret",
-      )
+    val service = createService(refreshStateStore = refreshStateStore, clientId = "", token = "")
 
     val result = service.refreshConfiguredPlaylists("test")
 
@@ -174,21 +210,26 @@ class SpotifyTopPlaylistsRefreshServiceTest {
   @Test
   fun refreshConfiguredPlaylistsLeavesClientIdEmptyWhenCredentialsMissing() {
     val refreshStateStore = InMemoryRefreshStateStore()
-    val service =
-      SpotifyTopPlaylistsRefreshService(
-        spotifyAuthenticationService = mockk(relaxed = true),
-        spotifyTopPlaylistsService = mockk(relaxed = true),
-        refreshStateStore = refreshStateStore,
-        refreshEnabled = true,
-        refreshClientId = "",
-        refreshToken = "",
-        refreshOnStartupEnabled = true,
-        refreshTriggerToken = "secret",
-      )
+    val service = createService(refreshStateStore = refreshStateStore, clientId = "", token = "")
 
     service.refreshConfiguredPlaylists("test")
 
     assertNull(refreshStateStore.getTopPlaylists()?.clientId)
+  }
+
+  @Test
+  fun aTokenStoreFailureDoesNotLeaveARefreshStartedOrBlockTheNextRun() {
+    val auth = mockk<SpotifyAuthenticationService>(relaxed = true)
+    every { auth.seedRefreshToken(any(), any()) } throws
+      IllegalStateException("store unavailable") andThen
+      Unit
+    every { auth.refreshToken(any()) } returns true
+    val service = createService(authService = auth)
+
+    assertNull(service.refreshConfiguredPlaylists("schedule"))
+    assertEquals("FAILED", state.getTopPlaylists()?.lastStatus)
+    assertNotNull(service.refreshConfiguredPlaylists("http"))
+    assertEquals("COMPLETED", state.getTopPlaylists()?.lastStatus)
   }
 
   @Test
@@ -198,17 +239,7 @@ class SpotifyTopPlaylistsRefreshServiceTest {
     val refreshStateStore = InMemoryRefreshStateStore()
     every { authService.refreshToken(any()) } returns true
     every { topPlaylistsService.updateTopPlaylists(any()) } throws IllegalStateException("boom")
-    val service =
-      SpotifyTopPlaylistsRefreshService(
-        spotifyAuthenticationService = authService,
-        spotifyTopPlaylistsService = topPlaylistsService,
-        refreshStateStore = refreshStateStore,
-        refreshEnabled = true,
-        refreshClientId = "cid",
-        refreshToken = "refresh-token",
-        refreshOnStartupEnabled = true,
-        refreshTriggerToken = "secret",
-      )
+    val service = createService(authService, topPlaylistsService, refreshStateStore)
 
     val result = service.refreshConfiguredPlaylists("test")
 

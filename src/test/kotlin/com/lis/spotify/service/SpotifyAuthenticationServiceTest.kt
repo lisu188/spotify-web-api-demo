@@ -72,6 +72,19 @@ class SpotifyAuthenticationServiceTest {
   }
 
   @Test
+  fun seedingAgainPreservesTheRotatedRefreshTokenInMemoryAndInTheStore() {
+    service.setAuthToken(AuthToken("access", "Bearer", "scope", 120, "rotated", "cid"))
+
+    service.seedRefreshToken("cid", "original")
+
+    assertEquals("rotated", service.getAuthToken("cid")?.refresh_token)
+    assertEquals(
+      "rotated",
+      SpotifyAuthenticationService(builder, store).getAuthToken("cid")?.refresh_token,
+    )
+  }
+
+  @Test
   fun persistedTokenCanBeReadByNewServiceInstance() {
     val token = AuthToken("a", "Bearer", "scope", 120, "refresh", "cid")
     service.setAuthToken(token)
@@ -80,6 +93,16 @@ class SpotifyAuthenticationServiceTest {
 
     assertTrue(restartedService.isAuthorized("cid"))
     assertEquals("refresh", restartedService.getAuthToken("cid")?.refresh_token)
+  }
+
+  @Test
+  fun emptyRefreshResponseLeavesTheExistingTokenIntact() {
+    every { builder.basicAuthentication(any(), any()) } returns builder
+    every { restTemplate.postForObject(any<URI>(), any(), AuthToken::class.java) } returns null
+    service.seedRefreshToken("cid", "original")
+
+    assertFalse(service.refreshToken("cid"))
+    assertEquals("original", service.getAuthToken("cid")?.refresh_token)
   }
 
   @Test

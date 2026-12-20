@@ -1,17 +1,20 @@
 package com.lis.spotify.service
 
 import com.lis.spotify.config.WebSecurity
+import com.lis.spotify.logging.asSafeClientIdForLogs
 import com.lis.spotify.persistence.RefreshStateStore
 import com.lis.spotify.persistence.StoredRefreshState
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.event.EventListener
-import org.springframework.scheduling.annotation.Scheduled
+import org.springframework.scheduling.TaskScheduler
 import org.springframework.stereotype.Service
 
 @Service
@@ -26,22 +29,30 @@ class SpotifyTopPlaylistsRefreshService(
   private val refreshOnStartupEnabled: Boolean,
   @Value("\${spotify.top-playlists.refresh-trigger-token:}")
   private val refreshTriggerToken: String,
+  private val scheduler: TaskScheduler,
+  @Value("\${spotify.top-playlists.refresh-interval-ms:21600000}")
+  private val refreshInterval: Duration,
+  private val clock: Clock,
 ) {
-  private val clock: Clock = Clock.systemUTC()
   private val refreshTokenCacheClientId = "configured-top-playlists-refresh-${UUID.randomUUID()}"
   private val refreshInProgress = AtomicBoolean(false)
 
   @EventListener(ApplicationReadyEvent::class)
-  fun triggerRefreshOnStartup() {
-    if (refreshEnabled && refreshOnStartupEnabled) {
-      refreshConfiguredPlaylists("startup")
-    }
-  }
+  fun scheduleRefreshes() {
+    if (!refreshEnabled) return
 
-  @Scheduled(fixedDelayString = "\${spotify.top-playlists.refresh-interval-ms:21600000}")
-  fun refreshOnSchedule() {
-    if (refreshEnabled) {
-      refreshConfiguredPlaylists("schedule")
+    require(refreshInterval > Duration.ZERO) { "Refresh interval must be positive" }
+    val now = clock.instant()
+    val firstRun = if (refreshOnStartupEnabled) now else now.plus(refreshInterval)
+    try {
+      // Use one schedule so startup and the first periodic tick cannot both refresh the account.
+      scheduler.scheduleWithFixedDelay(
+        { refreshConfiguredPlaylists("schedule") },
+        firstRun,
+        refreshInterval,
+      )
+    } catch (ex: RejectedExecutionException) {
+      logger.warn("Could not schedule automatic playlist refreshes", ex)
     }
   }
 
@@ -50,8 +61,7 @@ class SpotifyTopPlaylistsRefreshService(
   }
 
   fun refreshConfiguredPlaylists(trigger: String): List<String>? {
-    // Startup, scheduled, and HTTP triggers can fire concurrently; a single-flight guard prevents
-    // overlapping runs from double-mutating the shared refresh state and the same Spotify account.
+    // An HTTP trigger can race the background schedule for the same Spotify account.
     if (!refreshInProgress.compareAndSet(false, true)) {
       logger.warn(
         "Skipping configured top playlist refresh for trigger={} because a refresh is already in progress",
@@ -92,24 +102,23 @@ class SpotifyTopPlaylistsRefreshService(
       return null
     }
 
-    spotifyAuthenticationService.seedRefreshToken(refreshTokenCacheClientId, refreshToken)
-    if (!spotifyAuthenticationService.refreshToken(refreshTokenCacheClientId)) {
-      logger.warn(
-        "Skipping configured top playlist refresh for trigger={} because Spotify token refresh failed",
-        trigger,
-      )
-      saveRefreshState(
-        clientId = refreshClientId,
-        lastStartedAt = startedAt,
-        lastCompletedAt = previousState?.lastCompletedAt,
-        lastStatus = "FAILED_SPOTIFY_REFRESH",
-        lastPlaylistIds = previousState?.lastPlaylistIds.orEmpty(),
-        updatedAt = Instant.now(clock),
-      )
-      return null
-    }
-
     return try {
+      spotifyAuthenticationService.seedRefreshToken(refreshTokenCacheClientId, refreshToken)
+      if (!spotifyAuthenticationService.refreshToken(refreshTokenCacheClientId)) {
+        logger.warn(
+          "Skipping configured top playlist refresh for trigger={} because Spotify token refresh failed",
+          trigger,
+        )
+        saveRefreshState(
+          clientId = refreshClientId,
+          lastStartedAt = startedAt,
+          lastCompletedAt = previousState?.lastCompletedAt,
+          lastStatus = "FAILED_SPOTIFY_REFRESH",
+          lastPlaylistIds = previousState?.lastPlaylistIds.orEmpty(),
+          updatedAt = Instant.now(clock),
+        )
+        return null
+      }
       val playlistIds = spotifyTopPlaylistsService.updateTopPlaylists(refreshTokenCacheClientId)
       val completedAt = Instant.now(clock)
       saveRefreshState(
@@ -123,7 +132,7 @@ class SpotifyTopPlaylistsRefreshService(
       logger.info(
         "Configured top playlist refresh finished for trigger={} clientId={} playlists={}",
         trigger,
-        refreshClientId,
+        refreshClientId.asSafeClientIdForLogs(),
         playlistIds,
       )
       playlistIds
@@ -131,7 +140,7 @@ class SpotifyTopPlaylistsRefreshService(
       logger.error(
         "Configured top playlist refresh failed for trigger={} clientId={}",
         trigger,
-        refreshClientId,
+        refreshClientId.asSafeClientIdForLogs(),
         ex,
       )
       saveRefreshState(
