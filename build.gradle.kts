@@ -21,6 +21,9 @@ java {
   toolchain { languageVersion.set(JavaLanguageVersion.of(javaVersion)) }
 }
 
+// Let Spring Boot manage the Jupiter API, engine and platform launcher through one BOM.
+extra["junit-jupiter.version"] = "6.1.3"
+
 repositories { mavenCentral() }
 
 dependencies {
@@ -41,12 +44,9 @@ dependencies {
   testImplementation(libs.kotlin.test)
   testImplementation("io.mockk:mockk:1.14.13")
   testImplementation("org.htmlunit:htmlunit")
-  testImplementation(enforcedPlatform("org.junit:junit-bom:6.1.3"))
-  testImplementation("org.junit.jupiter:junit-jupiter-api")
   testImplementation("org.testcontainers:junit-jupiter:1.21.4")
   testImplementation("com.github.tomakehurst:wiremock-standalone:3.0.1")
   testImplementation("javax.servlet:javax.servlet-api:4.0.1")
-  testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine")
   testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
