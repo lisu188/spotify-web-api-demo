@@ -27,7 +27,7 @@ extra["junit-jupiter.version"] = "6.1.3"
 repositories { mavenCentral() }
 
 dependencies {
-  implementation(platform("com.google.cloud:libraries-bom:26.96.0"))
+  implementation(platform("com.google.cloud:libraries-bom:26.97.0"))
   implementation("org.springframework.boot:spring-boot-starter-webmvc")
   implementation("org.springframework.boot:spring-boot-starter-restclient")
   implementation("org.springframework.boot:spring-boot-starter-actuator")
