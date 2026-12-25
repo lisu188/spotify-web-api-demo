@@ -8,7 +8,7 @@ plugins {
   alias(libs.plugins.kotlin.spring)
   id("io.spring.dependency-management") version "1.1.7"
   // Apply the ktfmt plugin
-  id("com.ncorti.ktfmt.gradle") version "0.28.0"
+  id("com.ncorti.ktfmt.gradle") version "0.29.0"
   id("jacoco")
 }
 
