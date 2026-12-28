@@ -8,7 +8,7 @@ plugins {
   alias(libs.plugins.kotlin.spring)
   id("io.spring.dependency-management") version "1.1.7"
   // Apply the ktfmt plugin
-  id("com.ncorti.ktfmt.gradle") version "0.28.0"
+  id("com.ncorti.ktfmt.gradle") version "0.29.0"
   id("jacoco")
 }
 
@@ -27,7 +27,7 @@ extra["junit-jupiter.version"] = "6.1.3"
 repositories { mavenCentral() }
 
 dependencies {
-  implementation(platform("com.google.cloud:libraries-bom:26.96.0"))
+  implementation(platform("com.google.cloud:libraries-bom:26.97.0"))
   implementation("org.springframework.boot:spring-boot-starter-webmvc")
   implementation("org.springframework.boot:spring-boot-starter-restclient")
   implementation("org.springframework.boot:spring-boot-starter-actuator")
@@ -76,6 +76,14 @@ tasks.jar { enabled = false }
 
 // Configure ktfmt to use Google Style
 ktfmt { googleStyle() }
+
+// ktfmt 0.65.1 uses compiler internals that changed in Kotlin 2.5.
+// Keep its parser on the declared version without changing the app or test classpaths.
+configurations.named("ktfmt") {
+  resolutionStrategy.eachDependency {
+    if (requested.group == "org.jetbrains.kotlin") useVersion("2.4.10")
+  }
+}
 
 tasks.jacocoTestReport {
   dependsOn(tasks.test)
