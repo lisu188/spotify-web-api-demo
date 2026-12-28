@@ -5,6 +5,9 @@
 - **Item 9** now uses a bounded playlist executor with four workers by
   default. The existing limit of 25 queued and running jobs remains in place.
   Refresh and cleanup run on a separate scheduler.
+- For **item 27**, job admission and cleanup use the application clock.
+  Cleanup drops expired start times even for clients that never return.
+  Jobs that fail before submission no longer consume the hourly allowance.
 
 ## Maintenance update - 2026-12-20
 

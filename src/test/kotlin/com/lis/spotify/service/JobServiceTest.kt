@@ -8,6 +8,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.spyk
 import io.mockk.verify
+import java.time.Clock
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -32,7 +33,14 @@ class JobServiceTest {
     val executor = mockk<Executor>()
     val rejection = RejectedExecutionException("Executor is shutting down")
     every { executor.execute(any()) } throws rejection
-    val service = JobService(playlistService, mockk(relaxed = true), jobStatusStore, executor)
+    val service =
+      JobService(
+        playlistService,
+        mockk(relaxed = true),
+        jobStatusStore,
+        executor,
+        Clock.systemUTC(),
+      )
 
     val thrown =
       assertThrows(RejectedExecutionException::class.java) {
@@ -82,7 +90,14 @@ class JobServiceTest {
     val executor = mockk<Executor>()
     val rejection = RejectedExecutionException("Executor is shutting down")
     every { executor.execute(any()) } throws rejection
-    val service = JobService(playlistService, mockk(relaxed = true), jobStatusStore, executor)
+    val service =
+      JobService(
+        playlistService,
+        mockk(relaxed = true),
+        jobStatusStore,
+        executor,
+        Clock.systemUTC(),
+      )
 
     val thrown =
       assertThrows(RejectedExecutionException::class.java) {
@@ -107,7 +122,14 @@ class JobServiceTest {
     val executor = mockk<Executor>()
     val rejection = RejectedExecutionException("Executor is shutting down")
     every { executor.execute(any()) } throws rejection
-    val service = JobService(playlistService, mockk(relaxed = true), jobStatusStore, executor)
+    val service =
+      JobService(
+        playlistService,
+        mockk(relaxed = true),
+        jobStatusStore,
+        executor,
+        Clock.systemUTC(),
+      )
 
     val thrown =
       assertThrows(RejectedExecutionException::class.java) {
@@ -129,7 +151,14 @@ class JobServiceTest {
     val persistenceFailure = IllegalStateException("Status store unavailable")
     every { jobStatusStore.save(any()) } throws persistenceFailure
     val executor = mockk<Executor>()
-    val service = JobService(mockk(relaxed = true), mockk(relaxed = true), jobStatusStore, executor)
+    val service =
+      JobService(
+        mockk(relaxed = true),
+        mockk(relaxed = true),
+        jobStatusStore,
+        executor,
+        Clock.systemUTC(),
+      )
 
     val thrown =
       assertThrows(IllegalStateException::class.java) { service.startYearlyJob("client", "login") }
@@ -152,7 +181,14 @@ class JobServiceTest {
     every { jobStatusStore.save(capture(saved)) } answers { callOriginal() }
     val executor = mockk<Executor>()
     every { executor.execute(any()) } returns Unit
-    val service = JobService(playlistService, mockk(relaxed = true), jobStatusStore, executor)
+    val service =
+      JobService(
+        playlistService,
+        mockk(relaxed = true),
+        jobStatusStore,
+        executor,
+        Clock.systemUTC(),
+      )
     repeat(24) { service.startYearlyJob("active-$it", "login") }
     val rejection = RejectedExecutionException("Failure after task execution")
     every { executor.execute(any()) } answers
@@ -184,7 +220,14 @@ class JobServiceTest {
     val privateMoodTaxonomyService = mockk<PrivateMoodTaxonomyService>(relaxed = true)
     val jobStatusStore = InMemoryJobStatusStore()
     val executor = Executor { it.run() }
-    val service = JobService(playlistService, privateMoodTaxonomyService, jobStatusStore, executor)
+    val service =
+      JobService(
+        playlistService,
+        privateMoodTaxonomyService,
+        jobStatusStore,
+        executor,
+        Clock.systemUTC(),
+      )
 
     val jobId = service.startYearlyJob("c", "l")
 
@@ -202,7 +245,14 @@ class JobServiceTest {
     val jobStatusStore = InMemoryJobStatusStore()
     val executor = mockk<Executor>()
     every { executor.execute(any()) } returns Unit
-    val service = JobService(playlistService, privateMoodTaxonomyService, jobStatusStore, executor)
+    val service =
+      JobService(
+        playlistService,
+        privateMoodTaxonomyService,
+        jobStatusStore,
+        executor,
+        Clock.systemUTC(),
+      )
 
     service.startYearlyJob("c", "login")
 
@@ -219,7 +269,14 @@ class JobServiceTest {
     val executor = Executor { it.run() }
     every { playlistService.updateYearlyPlaylists(any(), any(), null, false, any()) } throws
       AuthenticationRequiredException("LASTFM")
-    val service = JobService(playlistService, privateMoodTaxonomyService, jobStatusStore, executor)
+    val service =
+      JobService(
+        playlistService,
+        privateMoodTaxonomyService,
+        jobStatusStore,
+        executor,
+        Clock.systemUTC(),
+      )
 
     val jobId = service.startYearlyJob("c", "last fm")
 
@@ -238,7 +295,14 @@ class JobServiceTest {
     val executor = Executor { it.run() }
     every { playlistService.updateYearlyPlaylists(any(), any(), null, false, any()) } throws
       AuthenticationRequiredException("SPOTIFY")
-    val service = JobService(playlistService, privateMoodTaxonomyService, jobStatusStore, executor)
+    val service =
+      JobService(
+        playlistService,
+        privateMoodTaxonomyService,
+        jobStatusStore,
+        executor,
+        Clock.systemUTC(),
+      )
 
     val jobId = service.startYearlyJob("c", "login")
 
@@ -254,7 +318,14 @@ class JobServiceTest {
     val privateMoodTaxonomyService = mockk<PrivateMoodTaxonomyService>(relaxed = true)
     val jobStatusStore = InMemoryJobStatusStore()
     val executor = Executor { it.run() }
-    val service = JobService(playlistService, privateMoodTaxonomyService, jobStatusStore, executor)
+    val service =
+      JobService(
+        playlistService,
+        privateMoodTaxonomyService,
+        jobStatusStore,
+        executor,
+        Clock.systemUTC(),
+      )
 
     val jobId = service.startYearlyJob("client-id", "lastfm-login")
     val stored = jobStatusStore.findById(jobId)
@@ -273,7 +344,14 @@ class JobServiceTest {
     val executor = Executor { it.run() }
     every { playlistService.updateForgottenObsessionsPlaylist(any(), any(), null, any()) } returns
       ForgottenObsessionsPlaylistResult("playlist-1", 12, 12, 18)
-    val service = JobService(playlistService, privateMoodTaxonomyService, jobStatusStore, executor)
+    val service =
+      JobService(
+        playlistService,
+        privateMoodTaxonomyService,
+        jobStatusStore,
+        executor,
+        Clock.systemUTC(),
+      )
 
     val jobId = service.startForgottenObsessionsJob("c", "login")
 
@@ -291,7 +369,14 @@ class JobServiceTest {
     val executor = Executor { it.run() }
     every { playlistService.updateForgottenObsessionsPlaylist(any(), any(), null, any()) } throws
       PlaylistUpdateException(listOf("playlist-1"), IllegalStateException("boom"))
-    val service = JobService(playlistService, privateMoodTaxonomyService, jobStatusStore, executor)
+    val service =
+      JobService(
+        playlistService,
+        privateMoodTaxonomyService,
+        jobStatusStore,
+        executor,
+        Clock.systemUTC(),
+      )
 
     val jobId = service.startForgottenObsessionsJob("c", "login")
 
@@ -325,7 +410,14 @@ class JobServiceTest {
           PrivateMoodPlaylistResult("Frontier", "Private Mood - Frontier", "frontier-id", 15, 24),
         ),
       )
-    val service = JobService(playlistService, privateMoodTaxonomyService, jobStatusStore, executor)
+    val service =
+      JobService(
+        playlistService,
+        privateMoodTaxonomyService,
+        jobStatusStore,
+        executor,
+        Clock.systemUTC(),
+      )
 
     val jobId = service.startPrivateMoodTaxonomyJob("c", "login")
 
@@ -356,7 +448,14 @@ class JobServiceTest {
         any(),
       )
     } throws PlaylistUpdateException(listOf("anchor-id", "surge-id"), IllegalStateException("boom"))
-    val service = JobService(playlistService, privateMoodTaxonomyService, jobStatusStore, executor)
+    val service =
+      JobService(
+        playlistService,
+        privateMoodTaxonomyService,
+        jobStatusStore,
+        executor,
+        Clock.systemUTC(),
+      )
 
     val jobId = service.startPrivateMoodTaxonomyJob("c", "login")
 

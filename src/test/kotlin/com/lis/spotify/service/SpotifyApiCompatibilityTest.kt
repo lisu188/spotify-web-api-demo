@@ -124,7 +124,7 @@ class SpotifyApiCompatibilityTest {
       }
     val task = io.mockk.slot<Runnable>()
     val executor = Executor { task.captured = it }
-    val jobs = JobService(playlists, mockk(), InMemoryJobStatusStore(), executor)
+    val jobs = JobService(playlists, mockk(), InMemoryJobStatusStore(), executor, Clock.systemUTC())
     val id = jobs.startYearlyJob("listener", "login", "test-session", mostPlayed = true)
     assertEquals(JobState.QUEUED, jobs.getJobStatus(id, "listener")?.state)
     task.captured.run()

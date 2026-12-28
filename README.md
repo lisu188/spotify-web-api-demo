@@ -436,7 +436,10 @@ sequential within each year. Cache hits do not consume network capacity, and
 concurrent lookups for the same client and query share their result.
 
 The service accepts up to 25 running and queued playlist jobs per instance,
-with one active job per client. Four workers run playlist jobs by default.
+with one active job per client. Each client can start up to 10 jobs in a
+rolling hour. A failed queue write or rejected submission leaves the slot
+available for a retry. Once a job starts, it counts even if the playlist
+update fails. Four workers run playlist jobs by default.
 Set `JOBS_WORKER_COUNT` to an integer from 1 to 25 to change the worker count.
 Automatic refresh and cleanup have their own scheduler, so they can run even
 when all playlist workers are busy. `LASTFM_JOBS_MAX_PARALLELISM` controls how
