@@ -12,7 +12,10 @@ permissions:
 
 jobs:
   analyze:
-    uses: lisu188/jexperiments/.github/workflows/reusable-static-analysis.yml@d3eb3aeadb71bdca8740e182211253b466575e69
+    uses: lisu188/jexperiments/.github/workflows/reusable-static-analysis.yml@d6da4fae084da6665122401ed0a6d83b8e28c09e
+    with:
+      # GitHub default setup scans Actions, Java/Kotlin, JavaScript/TypeScript and Python.
+      run_codeql: false
     permissions:
       contents: read
       security-events: write
