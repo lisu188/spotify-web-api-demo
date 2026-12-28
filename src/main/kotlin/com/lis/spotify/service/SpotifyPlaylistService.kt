@@ -24,17 +24,15 @@ import org.springframework.stereotype.Service
 @Service
 class SpotifyPlaylistService(var spotifyRestService: SpotifyRestService) {
 
-  private fun isUri(id: String) = id.startsWith("spotify:track:")
-
-  private fun trackUri(value: String): String {
-    require(
-      value.removePrefix("spotify:track:").isNotBlank() &&
-        (!value.startsWith("spotify:") || isUri(value)),
-    ) {
-      "Invalid track URI: $value"
+  private fun trackId(value: String): String {
+    val id = value.removePrefix(TRACK_URI_PREFIX)
+    require(id.isNotEmpty() && id.none { it.isWhitespace() || it in ":/?#" }) {
+      "Expected a track ID or Spotify track URI"
     }
-    return if (isUri(value)) value else "spotify:track:$value"
+    return id
   }
+
+  private fun trackUri(value: String): String = "$TRACK_URI_PREFIX${trackId(value)}"
 
   fun getCurrentUserPlaylists(clientId: String): MutableList<Playlist> {
     logger.debug("getCurrentUserPlaylists {}", clientId.asSafeClientIdForLogs())
@@ -94,7 +92,7 @@ class SpotifyPlaylistService(var spotifyRestService: SpotifyRestService) {
     beforeMutation: () -> Unit = NO_MUTATION_CHECK,
   ) {
     require(tracks.isNotEmpty()) { "Track list must not be empty" }
-    tracks.forEach { trackUri(it) }
+    val uris = tracks.map(::trackUri)
 
     logger.debug(
       "deleteTracksFromPlaylist {} {} {}",
@@ -106,12 +104,11 @@ class SpotifyPlaylistService(var spotifyRestService: SpotifyRestService) {
       "deleteTracksFromPlaylist: {} {} {}",
       playlistId,
       clientId.asSafeClientIdForLogs(),
-      tracks,
+      tracks.size,
     )
 
-    tracks.chunked(100).map { chunk ->
-      val payload = mapOf("items" to chunk.map { mapOf("uri" to trackUri(it)) })
-      logger.debug("delete payload {}", payload)
+    uris.chunked(100).forEach { chunk ->
+      val payload = mapOf("items" to chunk.map { mapOf("uri" to it) })
       spotifyRestService.doDelete<Any>(
         PLAYLIST_TRACKS_URL,
         body = payload,
@@ -145,10 +142,10 @@ class SpotifyPlaylistService(var spotifyRestService: SpotifyRestService) {
       "addTracksToPlaylist: {} {} {}",
       playlistId,
       clientId.asSafeClientIdForLogs(),
-      tracks,
+      tracks.size,
     )
 
-    uris.chunked(100).map {
+    uris.chunked(100).forEach {
       spotifyRestService.doPost<Any>(
         PLAYLIST_TRACKS_URL,
         body = mapOf("uris" to it),
@@ -233,9 +230,9 @@ class SpotifyPlaylistService(var spotifyRestService: SpotifyRestService) {
     logger.debug("modifyPlaylist {} {} {}", id, clientId.asSafeClientIdForLogs(), trackList.size)
     logger.info("modifyPlaylist: {} {} {}", id, clientId.asSafeClientIdForLogs(), trackList.size)
 
-    val old = getPlaylistTrackIds(id, clientId).orEmpty()
-    val oldSet = old.toSet()
-    val newSet = trackList.map { trackUri(it).removePrefix("spotify:track:") }.toSet()
+    // Compare canonical IDs so no track can appear on both sides of the update.
+    val oldSet = getPlaylistTrackIds(id, clientId).orEmpty().map(::trackId).toSet()
+    val newSet = trackList.map(::trackId).toSet()
 
     val tracksToRemove = (oldSet - newSet).toList()
     val tracksToAdd = (newSet - oldSet).toList()
@@ -315,6 +312,7 @@ class SpotifyPlaylistService(var spotifyRestService: SpotifyRestService) {
 
   companion object {
     private val logger = LoggerFactory.getLogger(SpotifyPlaylistService::class.java)
+    private const val TRACK_URI_PREFIX = "spotify:track:"
     private const val PLAYLIST_TRACKS_URL = "https://api.spotify.com/v1/playlists/{id}/items"
     private const val USER_PLAYLISTS_URL = "https://api.spotify.com/v1/me/playlists"
   }
