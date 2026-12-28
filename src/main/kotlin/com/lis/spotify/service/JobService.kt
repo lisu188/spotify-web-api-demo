@@ -12,10 +12,11 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import org.slf4j.LoggerFactory
-import org.springframework.scheduling.TaskScheduler
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 
@@ -24,7 +25,7 @@ class JobService(
   private val playlistService: SpotifyTopPlaylistsService,
   private val privateMoodTaxonomyService: PrivateMoodTaxonomyService,
   private val jobStatusStore: JobStatusStore,
-  private val scheduler: TaskScheduler,
+  @Qualifier("playlistJobExecutor") private val executor: Executor,
 ) {
   private val logger = LoggerFactory.getLogger(JobService::class.java)
   private val clock: Clock = Clock.systemUTC()
@@ -220,87 +221,84 @@ class JobService(
         expiresAt = expiresAt,
       )
       queuedStatusSaved = true
-      scheduler.schedule(
-        {
-          try {
+      executor.execute {
+        try {
+          updateJob(
+            jobId = id,
+            state = JobState.RUNNING,
+            progressPercent = 0,
+            message = startMessage,
+            clientId = clientId,
+            lastFmLogin = lastFmLogin,
+            createdAt = createdAt,
+            expiresAt = expiresAt,
+          )
+          val completion = work { progressPercent, message ->
             updateJob(
               jobId = id,
               state = JobState.RUNNING,
-              progressPercent = 0,
-              message = startMessage,
+              progressPercent = progressPercent,
+              message = message,
               clientId = clientId,
               lastFmLogin = lastFmLogin,
               createdAt = createdAt,
               expiresAt = expiresAt,
             )
-            val completion = work { progressPercent, message ->
-              updateJob(
-                jobId = id,
-                state = JobState.RUNNING,
-                progressPercent = progressPercent,
-                message = message,
-                clientId = clientId,
-                lastFmLogin = lastFmLogin,
-                createdAt = createdAt,
-                expiresAt = expiresAt,
-              )
-            }
-            updateJob(
-              jobId = id,
-              state = JobState.COMPLETED,
-              progressPercent = 100,
-              message = completion.message,
-              playlistIds = completion.playlistIds,
-              playlistNames = completion.playlistNames,
-              clientId = clientId,
-              lastFmLogin = lastFmLogin,
-              createdAt = createdAt,
-              expiresAt = expiresAt,
-            )
-          } catch (e: AuthenticationRequiredException) {
-            logger.error("Authentication required during job {}", id, e)
-            updateJob(
-              jobId = id,
-              state = JobState.FAILED,
-              progressPercent = currentProgress(id),
-              message = authenticationMessage(e.provider),
-              redirectUrl = authenticationRedirectUrl(e.provider, lastFmLogin),
-              clientId = clientId,
-              lastFmLogin = lastFmLogin,
-              createdAt = createdAt,
-              expiresAt = expiresAt,
-            )
-          } catch (e: PlaylistUpdateException) {
-            logger.error("Playlist update failed during job {}", id, e)
-            updateJob(
-              jobId = id,
-              state = JobState.FAILED,
-              progressPercent = currentProgress(id),
-              message = failureMessage,
-              playlistIds = e.playlistIds,
-              clientId = clientId,
-              lastFmLogin = lastFmLogin,
-              createdAt = createdAt,
-              expiresAt = expiresAt,
-            )
-          } catch (e: Exception) {
-            logger.error("Job {} failed", id, e)
-            updateJob(
-              jobId = id,
-              state = JobState.FAILED,
-              progressPercent = currentProgress(id),
-              message = failureMessage,
-              clientId = clientId,
-              lastFmLogin = lastFmLogin,
-              createdAt = createdAt,
-              expiresAt = expiresAt,
-            )
-          } finally {
-            releaseReservedSlot()
           }
-        },
-        createdAt,
-      )
+          updateJob(
+            jobId = id,
+            state = JobState.COMPLETED,
+            progressPercent = 100,
+            message = completion.message,
+            playlistIds = completion.playlistIds,
+            playlistNames = completion.playlistNames,
+            clientId = clientId,
+            lastFmLogin = lastFmLogin,
+            createdAt = createdAt,
+            expiresAt = expiresAt,
+          )
+        } catch (e: AuthenticationRequiredException) {
+          logger.error("Authentication required during job {}", id, e)
+          updateJob(
+            jobId = id,
+            state = JobState.FAILED,
+            progressPercent = currentProgress(id),
+            message = authenticationMessage(e.provider),
+            redirectUrl = authenticationRedirectUrl(e.provider, lastFmLogin),
+            clientId = clientId,
+            lastFmLogin = lastFmLogin,
+            createdAt = createdAt,
+            expiresAt = expiresAt,
+          )
+        } catch (e: PlaylistUpdateException) {
+          logger.error("Playlist update failed during job {}", id, e)
+          updateJob(
+            jobId = id,
+            state = JobState.FAILED,
+            progressPercent = currentProgress(id),
+            message = failureMessage,
+            playlistIds = e.playlistIds,
+            clientId = clientId,
+            lastFmLogin = lastFmLogin,
+            createdAt = createdAt,
+            expiresAt = expiresAt,
+          )
+        } catch (e: Exception) {
+          logger.error("Job {} failed", id, e)
+          updateJob(
+            jobId = id,
+            state = JobState.FAILED,
+            progressPercent = currentProgress(id),
+            message = failureMessage,
+            clientId = clientId,
+            lastFmLogin = lastFmLogin,
+            createdAt = createdAt,
+            expiresAt = expiresAt,
+          )
+        } finally {
+          releaseReservedSlot()
+        }
+      }
     } catch (e: Exception) {
       if (queuedStatusSaved) {
         recordSchedulingFailure(id, e)
@@ -438,7 +436,7 @@ class JobService(
   companion object {
     private val JOB_TTL: Duration = Duration.ofDays(7)
     private val CLIENT_RATE_LIMIT_WINDOW: Duration = Duration.ofHours(1)
-    private const val MAX_ACTIVE_JOBS = 25
+    internal const val MAX_ACTIVE_JOBS = 25
     private const val MAX_CLIENT_JOB_STARTS_PER_HOUR = 10
   }
 

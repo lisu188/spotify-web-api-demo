@@ -17,6 +17,7 @@ import java.time.Clock
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -29,7 +30,6 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
-import org.springframework.scheduling.TaskScheduler
 import org.springframework.test.web.client.MockRestServiceServer
 import org.springframework.test.web.client.match.MockRestRequestMatchers.content
 import org.springframework.test.web.client.match.MockRestRequestMatchers.method
@@ -122,11 +122,9 @@ class SpotifyApiCompatibilityTest {
         firstSupportedYear = 2024
         currentYearProvider = { 2024 }
       }
-    val scheduler = mockk<TaskScheduler>()
     val task = io.mockk.slot<Runnable>()
-    every { scheduler.schedule(capture(task), any<java.time.Instant>()) } returns
-      mockk(relaxed = true)
-    val jobs = JobService(playlists, mockk(), InMemoryJobStatusStore(), scheduler)
+    val executor = Executor { task.captured = it }
+    val jobs = JobService(playlists, mockk(), InMemoryJobStatusStore(), executor)
     val id = jobs.startYearlyJob("listener", "login", "test-session", mostPlayed = true)
     assertEquals(JobState.QUEUED, jobs.getJobStatus(id, "listener")?.state)
     task.captured.run()

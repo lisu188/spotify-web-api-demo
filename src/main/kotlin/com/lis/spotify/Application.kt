@@ -12,25 +12,42 @@
 
 package com.lis.spotify
 
+import com.lis.spotify.service.JobService
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.SpringBootApplication
 import org.springframework.boot.runApplication
 import org.springframework.context.annotation.Bean
 import org.springframework.scheduling.TaskScheduler
 import org.springframework.scheduling.annotation.EnableScheduling
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler
 
 @SpringBootApplication
 @EnableScheduling
 class Application {
-  private val log = LoggerFactory.getLogger(Application::class.java)
-
   @Bean
-  fun taskScheduler(): TaskScheduler {
-    return ThreadPoolTaskScheduler().apply {
-      poolSize = 4
-      setThreadNamePrefix("playlist-job-")
+  fun taskScheduler(): TaskScheduler =
+    ThreadPoolTaskScheduler().apply {
+      poolSize = 2
+      setThreadNamePrefix("playlist-maintenance-")
       setRemoveOnCancelPolicy(true)
+    }
+
+  // Keep long-running jobs off the scheduler used by cleanup and automatic refresh.
+  @Bean(defaultCandidate = false)
+  fun playlistJobExecutor(
+    @Value("\${jobs.worker-count:4}") workers: Int,
+  ): ThreadPoolTaskExecutor {
+    require(workers in 1..JobService.MAX_ACTIVE_JOBS) {
+      "jobs.worker-count must be between 1 and ${JobService.MAX_ACTIVE_JOBS}"
+    }
+    return ThreadPoolTaskExecutor().apply {
+      corePoolSize = workers
+      maxPoolSize = workers
+      // JobService counts both queued and running jobs against the same limit.
+      setQueueCapacity(JobService.MAX_ACTIVE_JOBS)
+      setThreadNamePrefix("playlist-job-")
     }
   }
 }

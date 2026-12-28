@@ -1,5 +1,11 @@
 # Improvement Backlog
 
+## Maintenance update - 2026-12-28
+
+- **Item 9** now uses a bounded playlist executor with four workers by
+  default. The existing limit of 25 queued and running jobs remains in place.
+  Refresh and cleanup run on a separate scheduler.
+
 ## Maintenance update - 2026-12-20
 
 - For **item 12**, the service limits the size of its lookup caches and memory-mode
