@@ -11,11 +11,10 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import org.slf4j.LoggerFactory
-import org.springframework.scheduling.TaskScheduler
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 
@@ -24,18 +23,20 @@ class JobService(
   private val playlistService: SpotifyTopPlaylistsService,
   private val privateMoodTaxonomyService: PrivateMoodTaxonomyService,
   private val jobStatusStore: JobStatusStore,
-  private val scheduler: TaskScheduler,
+  @Qualifier("playlistJobExecutor") private val executor: Executor,
+  private val clock: Clock,
 ) {
   private val logger = LoggerFactory.getLogger(JobService::class.java)
-  private val clock: Clock = Clock.systemUTC()
-  private val activeJobCount = AtomicInteger(0)
-  private val activeClients = ConcurrentHashMap.newKeySet<String>()
-  private val clientStartTimes = ConcurrentHashMap<String, ArrayDeque<Instant>>()
+  // Protect admission and expiry with the same lock. No I/O runs under this lock.
+  private val activeClients = mutableSetOf<String>()
+  private val clientStartTimes = mutableMapOf<String, ArrayDeque<Instant>>()
 
   @Scheduled(fixedDelayString = "\${jobs.cleanup-interval-ms:300000}")
   fun cleanupExpiredJobs() {
+    val now = clock.instant()
+    pruneClientStarts(now)
     try {
-      jobStatusStore.deleteExpired(Instant.now(clock))
+      jobStatusStore.deleteExpired(now)
     } catch (exception: Exception) {
       logger.warn("Expired job cleanup failed; it will be retried on the next sweep", exception)
     }
@@ -202,9 +203,9 @@ class JobService(
     val id = UUID.randomUUID().toString()
     val expiresAt = createdAt.plus(JOB_TTL)
     val slotReleased = AtomicBoolean(false)
-    fun releaseReservedSlot() {
+    fun releaseReservedSlot(submitted: Boolean) {
       if (slotReleased.compareAndSet(false, true)) {
-        releaseJobSlot(clientId)
+        releaseJobSlot(clientId, submitted)
       }
     }
     var queuedStatusSaved = false
@@ -220,92 +221,89 @@ class JobService(
         expiresAt = expiresAt,
       )
       queuedStatusSaved = true
-      scheduler.schedule(
-        {
-          try {
+      executor.execute {
+        try {
+          updateJob(
+            jobId = id,
+            state = JobState.RUNNING,
+            progressPercent = 0,
+            message = startMessage,
+            clientId = clientId,
+            lastFmLogin = lastFmLogin,
+            createdAt = createdAt,
+            expiresAt = expiresAt,
+          )
+          val completion = work { progressPercent, message ->
             updateJob(
               jobId = id,
               state = JobState.RUNNING,
-              progressPercent = 0,
-              message = startMessage,
+              progressPercent = progressPercent,
+              message = message,
               clientId = clientId,
               lastFmLogin = lastFmLogin,
               createdAt = createdAt,
               expiresAt = expiresAt,
             )
-            val completion = work { progressPercent, message ->
-              updateJob(
-                jobId = id,
-                state = JobState.RUNNING,
-                progressPercent = progressPercent,
-                message = message,
-                clientId = clientId,
-                lastFmLogin = lastFmLogin,
-                createdAt = createdAt,
-                expiresAt = expiresAt,
-              )
-            }
-            updateJob(
-              jobId = id,
-              state = JobState.COMPLETED,
-              progressPercent = 100,
-              message = completion.message,
-              playlistIds = completion.playlistIds,
-              playlistNames = completion.playlistNames,
-              clientId = clientId,
-              lastFmLogin = lastFmLogin,
-              createdAt = createdAt,
-              expiresAt = expiresAt,
-            )
-          } catch (e: AuthenticationRequiredException) {
-            logger.error("Authentication required during job {}", id, e)
-            updateJob(
-              jobId = id,
-              state = JobState.FAILED,
-              progressPercent = currentProgress(id),
-              message = authenticationMessage(e.provider),
-              redirectUrl = authenticationRedirectUrl(e.provider, lastFmLogin),
-              clientId = clientId,
-              lastFmLogin = lastFmLogin,
-              createdAt = createdAt,
-              expiresAt = expiresAt,
-            )
-          } catch (e: PlaylistUpdateException) {
-            logger.error("Playlist update failed during job {}", id, e)
-            updateJob(
-              jobId = id,
-              state = JobState.FAILED,
-              progressPercent = currentProgress(id),
-              message = failureMessage,
-              playlistIds = e.playlistIds,
-              clientId = clientId,
-              lastFmLogin = lastFmLogin,
-              createdAt = createdAt,
-              expiresAt = expiresAt,
-            )
-          } catch (e: Exception) {
-            logger.error("Job {} failed", id, e)
-            updateJob(
-              jobId = id,
-              state = JobState.FAILED,
-              progressPercent = currentProgress(id),
-              message = failureMessage,
-              clientId = clientId,
-              lastFmLogin = lastFmLogin,
-              createdAt = createdAt,
-              expiresAt = expiresAt,
-            )
-          } finally {
-            releaseReservedSlot()
           }
-        },
-        createdAt,
-      )
+          updateJob(
+            jobId = id,
+            state = JobState.COMPLETED,
+            progressPercent = 100,
+            message = completion.message,
+            playlistIds = completion.playlistIds,
+            playlistNames = completion.playlistNames,
+            clientId = clientId,
+            lastFmLogin = lastFmLogin,
+            createdAt = createdAt,
+            expiresAt = expiresAt,
+          )
+        } catch (e: AuthenticationRequiredException) {
+          logger.error("Authentication required during job {}", id, e)
+          updateJob(
+            jobId = id,
+            state = JobState.FAILED,
+            progressPercent = currentProgress(id),
+            message = authenticationMessage(e.provider),
+            redirectUrl = authenticationRedirectUrl(e.provider, lastFmLogin),
+            clientId = clientId,
+            lastFmLogin = lastFmLogin,
+            createdAt = createdAt,
+            expiresAt = expiresAt,
+          )
+        } catch (e: PlaylistUpdateException) {
+          logger.error("Playlist update failed during job {}", id, e)
+          updateJob(
+            jobId = id,
+            state = JobState.FAILED,
+            progressPercent = currentProgress(id),
+            message = failureMessage,
+            playlistIds = e.playlistIds,
+            clientId = clientId,
+            lastFmLogin = lastFmLogin,
+            createdAt = createdAt,
+            expiresAt = expiresAt,
+          )
+        } catch (e: Exception) {
+          logger.error("Job {} failed", id, e)
+          updateJob(
+            jobId = id,
+            state = JobState.FAILED,
+            progressPercent = currentProgress(id),
+            message = failureMessage,
+            clientId = clientId,
+            lastFmLogin = lastFmLogin,
+            createdAt = createdAt,
+            expiresAt = expiresAt,
+          )
+        } finally {
+          releaseReservedSlot(submitted = true)
+        }
+      }
     } catch (e: Exception) {
       if (queuedStatusSaved) {
         recordSchedulingFailure(id, e)
       }
-      releaseReservedSlot()
+      releaseReservedSlot(submitted = false)
       throw e
     }
     logger.info("Job {} scheduled", id)
@@ -336,45 +334,46 @@ class JobService(
     }
   }
 
+  @Synchronized
   private fun reserveJobSlot(clientId: String, now: Instant) {
-    pruneClientStarts(clientId, now)
-    if (!activeClients.add(clientId)) {
+    if (clientId in activeClients) {
       throw JobLimitExceededException("A playlist job is already running for this client")
     }
-
-    val total = activeJobCount.incrementAndGet()
-    if (total > MAX_ACTIVE_JOBS) {
-      activeJobCount.decrementAndGet()
-      activeClients.remove(clientId)
+    if (activeClients.size >= MAX_ACTIVE_JOBS) {
       throw JobLimitExceededException("Too many playlist jobs are running")
     }
 
-    val starts = clientStartTimes.computeIfAbsent(clientId) { ArrayDeque() }
-    synchronized(starts) {
-      if (starts.size >= MAX_CLIENT_JOB_STARTS_PER_HOUR) {
-        activeJobCount.decrementAndGet()
-        activeClients.remove(clientId)
-        throw JobLimitExceededException("Too many playlist jobs were started recently")
-      }
-      starts.addLast(now)
+    val starts = clientStartTimes.getOrPut(clientId) { ArrayDeque() }
+    starts.discardExpired(now)
+    if (starts.size >= MAX_CLIENT_JOB_STARTS_PER_HOUR) {
+      throw JobLimitExceededException("Too many playlist jobs were started recently")
     }
+    starts.addLast(now)
+    activeClients.add(clientId)
   }
 
-  private fun releaseJobSlot(clientId: String) {
+  @Synchronized
+  private fun releaseJobSlot(clientId: String, submitted: Boolean) {
     activeClients.remove(clientId)
-    activeJobCount.updateAndGet { count -> (count - 1).coerceAtLeast(0) }
+    if (!submitted) {
+      // Only one job per client can hold a slot, so the last start belongs to this reservation.
+      val starts = clientStartTimes[clientId] ?: return
+      starts.removeLast()
+      if (starts.isEmpty()) clientStartTimes.remove(clientId)
+    }
   }
 
-  private fun pruneClientStarts(clientId: String, now: Instant) {
-    val starts = clientStartTimes[clientId] ?: return
-    synchronized(starts) {
-      while (starts.isNotEmpty() && starts.first().plus(CLIENT_RATE_LIMIT_WINDOW).isBefore(now)) {
-        starts.removeFirst()
-      }
-      if (starts.isEmpty()) {
-        clientStartTimes.remove(clientId, starts)
-      }
+  @Synchronized
+  private fun pruneClientStarts(now: Instant) {
+    clientStartTimes.values.removeIf { starts ->
+      starts.discardExpired(now)
+      starts.isEmpty()
     }
+  }
+
+  private fun ArrayDeque<Instant>.discardExpired(now: Instant) {
+    val cutoff = now.minus(CLIENT_RATE_LIMIT_WINDOW)
+    while (isNotEmpty() && first() <= cutoff) removeFirst()
   }
 
   private fun updateJob(
@@ -438,7 +437,7 @@ class JobService(
   companion object {
     private val JOB_TTL: Duration = Duration.ofDays(7)
     private val CLIENT_RATE_LIMIT_WINDOW: Duration = Duration.ofHours(1)
-    private const val MAX_ACTIVE_JOBS = 25
+    internal const val MAX_ACTIVE_JOBS = 25
     private const val MAX_CLIENT_JOB_STARTS_PER_HOUR = 10
   }
 

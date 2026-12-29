@@ -17,6 +17,7 @@ import java.time.Clock
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -29,7 +30,7 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
-import org.springframework.scheduling.TaskScheduler
+import org.springframework.test.web.client.ExpectedCount
 import org.springframework.test.web.client.MockRestServiceServer
 import org.springframework.test.web.client.match.MockRestRequestMatchers.content
 import org.springframework.test.web.client.match.MockRestRequestMatchers.method
@@ -122,11 +123,9 @@ class SpotifyApiCompatibilityTest {
         firstSupportedYear = 2024
         currentYearProvider = { 2024 }
       }
-    val scheduler = mockk<TaskScheduler>()
     val task = io.mockk.slot<Runnable>()
-    every { scheduler.schedule(capture(task), any<java.time.Instant>()) } returns
-      mockk(relaxed = true)
-    val jobs = JobService(playlists, mockk(), InMemoryJobStatusStore(), scheduler)
+    val executor = Executor { task.captured = it }
+    val jobs = JobService(playlists, mockk(), InMemoryJobStatusStore(), executor, Clock.systemUTC())
     val id = jobs.startYearlyJob("listener", "login", "test-session", mostPlayed = true)
     assertEquals(JobState.QUEUED, jobs.getJobStatus(id, "listener")?.state)
     task.captured.run()
@@ -267,6 +266,65 @@ class SpotifyApiCompatibilityTest {
     assertThrows(IllegalArgumentException::class.java) {
       service.modifyPlaylist("playlist-id", listOf("valid", "spotify:episode:episode"), "listener")
     }
+    spotify.verify()
+  }
+
+  @Test
+  fun repeatedTrackPrefixCannotAddAndThenRemoveTheOriginalTrack() {
+    val writes = mutableListOf<HttpMethod>()
+    spotify
+      .expect(requestTo(playlistUrl))
+      .andExpect(method(HttpMethod.GET))
+      .andRespond(withSuccess(pageJson(listOf("original")), MediaType.APPLICATION_JSON))
+    spotify
+      .expect(ExpectedCount.between(0, 2), requestTo(playlistUrl))
+      .andExpect { request -> writes.add(request.method) }
+      .andRespond(withSuccess("""{"snapshot_id":"changed"}""", MediaType.APPLICATION_JSON))
+
+    val result = runCatching {
+      service.modifyPlaylist(
+        "playlist-id",
+        listOf("spotify:track:spotify:track:original"),
+        "listener",
+      )
+    }
+
+    assertEquals(emptyList<HttpMethod>(), writes)
+    assertTrue(result.exceptionOrNull() is IllegalArgumentException)
+    spotify.verify()
+  }
+
+  @Test
+  fun invalidLaterTrackStopsEveryWriteBeforeTheFirstChunk() {
+    val firstChunk = (1..100).map { "valid-$it" }
+    for (invalid in
+      listOf("spotify:track:spotify:track:id", "track id", "https://open.spotify.com/track/id")) {
+      assertThrows(IllegalArgumentException::class.java) {
+        service.addTracksToPlaylist("playlist-id", firstChunk + invalid, "listener")
+      }
+      assertThrows(IllegalArgumentException::class.java) {
+        service.deleteTracksFromPlaylist("playlist-id", firstChunk + invalid, "listener")
+      }
+      assertThrows(IllegalArgumentException::class.java) {
+        service.replacePlaylistTracks("playlist-id", listOf(invalid), "listener")
+      }
+    }
+    spotify.verify()
+  }
+
+  @Test
+  fun trackIdAndEquivalentUriPreserveAnExistingTrack() {
+    spotify
+      .expect(requestTo(playlistUrl))
+      .andExpect(method(HttpMethod.GET))
+      .andRespond(withSuccess(pageJson(listOf("original")), MediaType.APPLICATION_JSON))
+    val result =
+      service.modifyPlaylist(
+        "playlist-id",
+        listOf("original", "spotify:track:original"),
+        "listener",
+      )
+    assertTrue(result.values.all { it.isEmpty() })
     spotify.verify()
   }
 

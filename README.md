@@ -435,9 +435,17 @@ defaulted to 64 and applied separately to each batch, while yearly matching was
 sequential within each year. Cache hits do not consume network capacity, and
 concurrent lookups for the same client and query share their result.
 
-The lastfm.jobs.max-parallelism setting continues to default to **4**. The job
-scheduler and cloud CPU, memory, and instance settings are unchanged. Search
-limits and the shared Spotify rate-limit cooldown are process-local and assume
+The service accepts up to 25 running and queued playlist jobs per instance,
+with one active job per client. Each client can start up to 10 jobs in a
+rolling hour. A failed queue write or rejected submission leaves the slot
+available for a retry. Once a job starts, it counts even if the playlist
+update fails. Four workers run playlist jobs by default.
+Set `JOBS_WORKER_COUNT` to an integer from 1 to 25 to change the worker count.
+Automatic refresh and cleanup have their own scheduler, so they can run even
+when all playlist workers are busy. `LASTFM_JOBS_MAX_PARALLELISM` controls how
+many years a single job processes at once and still defaults to **4**.
+
+Search limits and the shared Spotify rate-limit cooldown are process-local and assume
 the existing single-instance deployment. Spotify HTTP connections use an explicit
 pool of 16 with a five-second acquisition timeout. A 429 pauses new Spotify
 requests until the latest observed Retry-After deadline, with bounded retries.

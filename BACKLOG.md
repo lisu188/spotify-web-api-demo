@@ -1,5 +1,17 @@
 # Improvement Backlog
 
+## Maintenance update - 2026-12-28
+
+- **Item 9** now uses a bounded playlist executor with four workers by
+  default. The existing limit of 25 queued and running jobs remains in place.
+  Refresh and cleanup run on a separate scheduler.
+- For **item 27**, job admission and cleanup use the application clock.
+  Cleanup drops expired start times even for clients that never return.
+  Jobs that fail before submission no longer consume the hourly allowance.
+- **Item 27** also covers playlist inputs. Playlist updates compare track IDs
+  consistently and validate every item before writing any batch. A repeated
+  URI prefix can no longer put the same track into both the add and remove lists.
+
 ## Maintenance update - 2026-12-20
 
 - For **item 12**, the service limits the size of its lookup caches and memory-mode

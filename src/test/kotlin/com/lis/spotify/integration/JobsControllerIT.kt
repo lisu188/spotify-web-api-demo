@@ -17,13 +17,13 @@ import com.lis.spotify.service.SpotifyTopPlaylistsService
 import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockk
-import java.time.Duration
-import java.time.Instant
+import java.util.concurrent.Executor
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.resttestclient.TestRestTemplate
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate
 import org.springframework.boot.test.context.SpringBootTest
@@ -32,7 +32,6 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.context.annotation.Primary
 import org.springframework.http.*
-import org.springframework.scheduling.TaskScheduler
 import org.springframework.test.annotation.DirtiesContext
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
@@ -262,7 +261,7 @@ constructor(
   class Config {
     @Bean
     @Primary
-    fun playlistService(taskScheduler: TaskScheduler): SpotifyTopPlaylistsService {
+    fun playlistService(): SpotifyTopPlaylistsService {
       val svc = mockk<SpotifyTopPlaylistsService>(relaxed = true)
       every { svc.updateYearlyPlaylists(any(), any(), any(), any(), any()) } returns emptyList()
       every { svc.updateForgottenObsessionsPlaylist(any(), any(), any(), any()) } returns
@@ -303,17 +302,7 @@ constructor(
 
     @Bean
     @Primary
-    fun immediateTaskScheduler(): TaskScheduler {
-      val scheduler = mockk<TaskScheduler>()
-      every { scheduler.schedule(any<Runnable>(), any<Instant>()) } answers
-        {
-          firstArg<Runnable>().run()
-          mockk(relaxed = true)
-        }
-      every {
-        scheduler.scheduleWithFixedDelay(any<Runnable>(), any<Instant>(), any<Duration>())
-      } returns mockk(relaxed = true)
-      return scheduler
-    }
+    @Qualifier("playlistJobExecutor")
+    fun immediateJobExecutor(): Executor = Executor { it.run() }
   }
 }
