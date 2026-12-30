@@ -35,6 +35,7 @@ import org.springframework.stereotype.Service
 import org.springframework.web.client.HttpStatusCodeException
 import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.util.UriComponentsBuilder
+import tools.jackson.core.JacksonException
 import tools.jackson.core.JsonToken
 import tools.jackson.module.kotlin.jacksonObjectMapper
 
@@ -87,23 +88,34 @@ class LastFmService(
     return builder.build().toUri()
   }
 
+  private fun cachedRecentPage(
+    key: String,
+    requestedPage: Int,
+    first: CachedLastFmRecentTracksPage? = null,
+  ): CachedLastFmRecentTracksPage? {
+    val stored = findFreshRecentTracksPage(key, clock.instant()) ?: return null
+    val cached = readCachedRecentTracksPage(key, stored) ?: return null
+    if (cached.songs.any { it.artist.isBlank() || it.title.isBlank() }) return null
+    return cached.takeIf { it.isComplete(requestedPage) && it.sameHistoryAs(first) }
+  }
+
+  /** A changed total means this page cannot be combined with the rest of the year. */
   private fun fetchRecent(
     user: String,
     from: Long,
     to: Long,
     page: Int,
     sessionKey: String?,
-  ): CachedLastFmRecentTracksPage {
-    if (user.isBlank()) throw LastFmException(400, "user is required")
-    require(from <= to) { "from must be <= to" }
+    firstPage: CachedLastFmRecentTracksPage? = null,
+  ): CachedLastFmRecentTracksPage? {
     val cacheKey = cacheKey(user, from, to, page, sessionKey)
-    val now = clock.instant()
-    findFreshRecentTracksPage(cacheKey, now)?.let { cached ->
-      readCachedRecentTracksPage(cacheKey, cached)?.let {
-        logger.debug("Last.fm recent tracks cache hit {}", cacheKey)
+    // The caller handles the first cache lookup so it can restart once with a fresh first page.
+    if (firstPage != null) {
+      cachedRecentPage(cacheKey, page, firstPage)?.let {
         return it
       }
     }
+    val now = clock.instant()
 
     val uri =
       buildUri(
@@ -118,6 +130,7 @@ class LastFmService(
         sessionKey,
       )
     val recentTracksPage = fetchRecentTracksPage(uri, "recent tracks", page)
+    if (!recentTracksPage.sameHistoryAs(firstPage)) return null
     saveRecentTracksPage(
       cacheKey = cacheKey,
       user = user,
@@ -129,6 +142,40 @@ class LastFmService(
       now = now,
     )
     return recentTracksPage
+  }
+
+  private fun CachedLastFmRecentTracksPage.sameHistoryAs(first: CachedLastFmRecentTracksPage?) =
+    first == null ||
+      (first.totalPages == totalPages &&
+        first.totalTracks == totalTracks &&
+        first.pageSize == pageSize)
+
+  private fun CachedLastFmRecentTracksPage.isComplete(requestedPage: Int): Boolean {
+    // Older entries have no page metadata. Never trust a cached empty/error page from that format.
+    if (page == null) {
+      return requestedPage == 1 &&
+        totalPages == 1 &&
+        totalTracks == null &&
+        pageSize == null &&
+        songs.size in 1..RECENT_TRACKS_PAGE_SIZE
+    }
+    val size = pageSize ?: RECENT_TRACKS_PAGE_SIZE
+    if (page != requestedPage || totalPages < 0 || requestedPage !in 1..maxOf(1, totalPages))
+      return false
+    if (size !in 1..RECENT_TRACKS_PAGE_SIZE || songs.size > size) return false
+    if (totalPages == 0) return songs.isEmpty() && (totalTracks == null || totalTracks == 0L)
+    // A now-playing row is excluded before counting completed scrobbles.
+    val total = totalTracks
+    if (total == null) {
+      if (requestedPage == totalPages)
+        return totalPages == 1 || pageSize == null || songs.isNotEmpty()
+      return songs.isNotEmpty() && (pageSize == null || songs.size == size)
+    }
+    if (total < 0) return false
+    val expectedPages = if (total == 0L) 1L else 1 + (total - 1) / size
+    val remaining = total - (requestedPage - 1L) * size
+    return expectedPages == totalPages.toLong() &&
+      minOf(size.toLong(), remaining) == songs.size.toLong()
   }
 
   private fun fetchRecentTracksPage(
@@ -244,13 +291,16 @@ class LastFmService(
     if (lastFmLogin.isBlank()) throw LastFmException(400, "user is required")
     val from = LocalDate.of(year, 1, 1).atStartOfDay().toEpochSecond(ZoneOffset.UTC)
     val to = LocalDate.of(year, 12, 31).atTime(23, 59, 59).toEpochSecond(ZoneOffset.UTC)
-    return runBlocking(Dispatchers.IO) {
-      val firstPage = fetchRecent(lastFmLogin, from, to, startPage, sessionKey)
-      if (firstPage.songs.isEmpty()) {
-        return@runBlocking emptyList()
-      }
+    suspend fun collectYear(firstPage: CachedLastFmRecentTracksPage): List<Song>? {
+      if (firstPage.songs.isEmpty()) return emptyList()
 
-      val pagesToFetch = pagesToFetch(firstPage.totalPages, startPage, limit)
+      val pagesToFetch =
+        pagesToFetch(
+          firstPage.totalPages,
+          startPage,
+          limit,
+          firstPage.pageSize ?: RECENT_TRACKS_PAGE_SIZE,
+        )
       val songs = mutableListOf<Song>()
       appendSongsWithinLimit(songs, firstPage.songs, limit)
       var fetchedPages = 1
@@ -263,7 +313,7 @@ class LastFmService(
             pageBatch
               .map { page ->
                 async(Dispatchers.IO) {
-                  page to fetchRecent(lastFmLogin, from, to, page, sessionKey)
+                  page to fetchRecent(lastFmLogin, from, to, page, sessionKey, firstPage)
                 }
               }
               .awaitAll()
@@ -271,6 +321,7 @@ class LastFmService(
           }
           fetchedPages += batchResults.size
           for ((_, pageResult) in batchResults) {
+            if (pageResult == null) return null
             if (appendSongsWithinLimit(songs, pageResult.songs, limit)) {
               limitReached = true
               break
@@ -296,7 +347,20 @@ class LastFmService(
         fetchedPages,
         songs.size,
       )
-      songs
+      return songs
+    }
+
+    return runBlocking(Dispatchers.IO) {
+      val key = cacheKey(lastFmLogin, from, to, startPage, sessionKey)
+      val cached = cachedRecentPage(key, startPage)
+      // New scrobbles can shift a live page relative to a cached one. Discard the partial pass.
+      if (cached != null) {
+        collectYear(cached)?.let {
+          return@runBlocking it
+        }
+      }
+      val fresh = fetchRecent(lastFmLogin, from, to, startPage, sessionKey) ?: invalidRecentPage()
+      collectYear(fresh) ?: invalidRecentPage()
     }
   }
 
@@ -618,83 +682,96 @@ class LastFmService(
     payload: String,
     currentPage: Int,
   ): CachedLastFmRecentTracksPage {
-    if (payload.isBlank()) {
-      return CachedLastFmRecentTracksPage(currentPage, emptyList())
-    }
-
-    mapper.createParser(payload).use { parser ->
-      var totalPages = currentPage
-      val songs = mutableListOf<Song>()
-
-      while (parser.nextToken() != null) {
-        if (
-          parser.currentToken() == JsonToken.PROPERTY_NAME && parser.currentName() == "recenttracks"
-        ) {
+    try {
+      mapper.createParser(payload).use { parser ->
+        if (parser.nextToken() != JsonToken.START_OBJECT) invalidRecentPage()
+        var result: CachedLastFmRecentTracksPage? = null
+        while (parser.nextToken() == JsonToken.PROPERTY_NAME) {
+          val field = parser.currentName()
           parser.nextToken()
-          totalPages = parseRecentTracksObject(parser, currentPage, songs)
+          when (field) {
+            "error" -> {
+              val code = parser.valueAsString?.toIntOrNull() ?: invalidRecentPage()
+              if (code == AUTHENTICATION_REQUIRED_CODE)
+                throw AuthenticationRequiredException("LASTFM")
+              throw LastFmException(code, "Last.fm request failed (code $code)")
+            }
+            "recenttracks" -> {
+              if (result != null) invalidRecentPage()
+              result = parseRecentTracksObject(parser, currentPage)
+            }
+            else -> parser.skipChildren()
+          }
         }
+        if (parser.currentToken() != JsonToken.END_OBJECT || parser.nextToken() != null)
+          invalidRecentPage()
+        return result ?: invalidRecentPage()
       }
-
-      return CachedLastFmRecentTracksPage(
-        totalPages = totalPages.coerceAtLeast(currentPage),
-        songs = songs,
-      )
+    } catch (_: JacksonException) {
+      invalidRecentPage()
     }
   }
 
   private fun parseRecentTracksObject(
     parser: tools.jackson.core.JsonParser,
     currentPage: Int,
-    songs: MutableList<Song>,
-  ): Int {
-    if (parser.currentToken() != JsonToken.START_OBJECT) {
-      parser.skipChildren()
-      return currentPage
-    }
-
-    var totalPages = currentPage
-    while (parser.nextToken() != JsonToken.END_OBJECT) {
-      if (parser.currentToken() != JsonToken.PROPERTY_NAME) {
-        continue
-      }
-
-      val fieldName = parser.currentName()
+  ): CachedLastFmRecentTracksPage {
+    if (parser.currentToken() != JsonToken.START_OBJECT) invalidRecentPage()
+    var attributes: RecentTrackCounts? = null
+    var tracks: List<Song>? = null
+    while (parser.nextToken() == JsonToken.PROPERTY_NAME) {
+      val field = parser.currentName()
       parser.nextToken()
-      when (fieldName) {
-        "@attr" -> totalPages = parseRecentTracksAttributes(parser, currentPage)
-        "track" -> parseRecentTrackItems(parser, songs)
+      when (field) {
+        "@attr" -> {
+          if (attributes != null || parser.currentToken() != JsonToken.START_OBJECT)
+            invalidRecentPage()
+          attributes = parseRecentTracksAttributes(parser, currentPage)
+        }
+        "track" -> {
+          if (tracks != null) invalidRecentPage()
+          tracks = buildList { parseRecentTrackItems(parser, this) }
+        }
         else -> parser.skipChildren()
       }
     }
 
-    return totalPages
+    val (pages, total, perPage) = attributes ?: invalidRecentPage()
+    val songs = tracks ?: if (pages == 0 || total == 0L) emptyList() else invalidRecentPage()
+    val result = CachedLastFmRecentTracksPage(pages, songs, currentPage, total, perPage)
+    if (!result.isComplete(currentPage)) invalidRecentPage()
+    return result
   }
+
+  private data class RecentTrackCounts(val pages: Int, val total: Long?, val perPage: Int?)
 
   private fun parseRecentTracksAttributes(
     parser: tools.jackson.core.JsonParser,
     currentPage: Int,
-  ): Int {
-    if (parser.currentToken() != JsonToken.START_OBJECT) {
-      parser.skipChildren()
-      return currentPage
-    }
-
-    var totalPages = currentPage
-    while (parser.nextToken() != JsonToken.END_OBJECT) {
-      if (parser.currentToken() != JsonToken.PROPERTY_NAME) {
-        continue
-      }
-
-      val fieldName = parser.currentName()
+  ): RecentTrackCounts {
+    var pages: Int? = null
+    var total: Long? = null
+    var perPage: Int? = null
+    while (parser.nextToken() == JsonToken.PROPERTY_NAME) {
+      val field = parser.currentName()
       parser.nextToken()
-      when (fieldName) {
-        "totalPages" -> totalPages = parser.valueAsString?.toIntOrNull() ?: currentPage
+      when (field) {
+        "page" -> if (parser.valueAsString?.toIntOrNull() != currentPage) invalidRecentPage()
+        "totalPages" -> pages = parser.valueAsString?.toIntOrNull() ?: invalidRecentPage()
+        "total" ->
+          total = parser.valueAsString?.toLongOrNull()?.takeIf { it >= 0 } ?: invalidRecentPage()
+        "perPage" ->
+          perPage =
+            parser.valueAsString?.toIntOrNull()?.takeIf { it in 1..RECENT_TRACKS_PAGE_SIZE }
+              ?: invalidRecentPage()
         else -> parser.skipChildren()
       }
     }
-
-    return totalPages
+    return RecentTrackCounts(pages ?: invalidRecentPage(), total, perPage)
   }
+
+  private fun invalidRecentPage(): Nothing =
+    throw LastFmException(502, "Last.fm returned an incomplete or unexpected recent tracks page.")
 
   private fun parseRecentTrackItems(
     parser: tools.jackson.core.JsonParser,
@@ -709,15 +786,12 @@ class LastFmService(
       JsonToken.START_OBJECT -> {
         parseRecentTrackItem(parser)?.let(songs::add)
       }
-      else -> parser.skipChildren()
+      else -> invalidRecentPage()
     }
   }
 
   private fun parseRecentTrackItem(parser: tools.jackson.core.JsonParser): Song? {
-    if (parser.currentToken() != JsonToken.START_OBJECT) {
-      parser.skipChildren()
-      return null
-    }
+    if (parser.currentToken() != JsonToken.START_OBJECT) invalidRecentPage()
 
     var artist: String? = null
     var title: String? = null
@@ -746,9 +820,7 @@ class LastFmService(
       return null
     }
 
-    if (artist.isNullOrBlank() || title.isNullOrBlank()) {
-      return null
-    }
+    if (artist.isNullOrBlank() || title.isNullOrBlank()) invalidRecentPage()
 
     return Song(artist = artist, title = title, playedAtEpochSecond = playedAtEpochSecond)
   }
@@ -884,13 +956,13 @@ class LastFmService(
     } ?: 0.0
   }
 
-  private fun pagesToFetch(totalPages: Int, startPage: Int, limit: Int): List<Int> {
+  private fun pagesToFetch(totalPages: Int, startPage: Int, limit: Int, pageSize: Int): List<Int> {
     val availableLastPage = totalPages.coerceAtLeast(startPage)
     val maxPagesForLimit =
       if (limit == Int.MAX_VALUE) {
         Int.MAX_VALUE
       } else {
-        ((limit - 1) / RECENT_TRACKS_PAGE_SIZE) + 1
+        ((limit - 1) / pageSize) + 1
       }
     val lastPage =
       if (maxPagesForLimit == Int.MAX_VALUE) {
@@ -1001,7 +1073,8 @@ class LastFmService(
       mapper.readValue(entry.payloadJson, CachedLastFmRecentTracksPage::class.java)
     }
       .map { page ->
-        val fallbackPlayedAtEpochSecond = entry.to.takeIf { it > 0 }
+        // Only legacy records need the historical fallback for missing play times.
+        val fallbackPlayedAtEpochSecond = entry.to.takeIf { page.page == null && it > 0 }
         if (fallbackPlayedAtEpochSecond == null) {
           page
         } else {

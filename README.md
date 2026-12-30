@@ -420,6 +420,13 @@ dates before it updates a playlist. Both modes use the same authenticated
 background job. API clients can select **Most played** by including
 `"mostPlayed": true` in the JSON body of `POST /jobs`.
 
+For **Recent listens**, the job checks each requested page and its reported
+counts before matching that year. If new listens have shifted the page count
+or track total since the first page was cached, it retries that year once
+from a fresh first page. An error or inconsistent history stops the update
+before Spotify changes the affected playlist. Years completed earlier in the
+job stay updated.
+
 After the yearly updates, the job reads up to seven pages of 50 tracks from
 [Last.fm's overall chart](https://www.last.fm/api/show/user.getTopTracks)
 for the all-time playlist. The job validates the pages before updating that
