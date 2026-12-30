@@ -1,5 +1,16 @@
 # Improvement Backlog
 
+## Maintenance update - 2026-12-30
+
+- Recent Last.fm history now rejects error responses, malformed pages and
+  inconsistent pagination before matching the affected playlist. The reader
+  checks cached pages too and restarts a scan once if a cached first page
+  disagrees with a live page.
+- For **item 27**, newly cached songs without a play time keep their unknown
+  time on later reads. This keeps them out of the private mood and Forgotten
+  Obsessions time calculations. Older single-page records without pagination
+  metadata retain the previous end-of-year fallback until they expire.
+
 ## Maintenance update - 2026-12-28
 
 - **Item 9** now uses a bounded playlist executor with four workers by

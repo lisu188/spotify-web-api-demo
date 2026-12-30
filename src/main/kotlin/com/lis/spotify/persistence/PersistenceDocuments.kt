@@ -280,7 +280,13 @@ data class StoredSpotifySearchCacheEntry(
   }
 }
 
-data class CachedLastFmRecentTracksPage(val totalPages: Int, val songs: List<Song>)
+data class CachedLastFmRecentTracksPage(
+  val totalPages: Int,
+  val songs: List<Song>,
+  val page: Int? = null,
+  val totalTracks: Long? = null,
+  val pageSize: Int? = null,
+)
 
 data class StoredLastFmRecentTracksPage(
   val cacheKey: String,
