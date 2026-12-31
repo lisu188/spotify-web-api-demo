@@ -77,6 +77,14 @@ tasks.jar { enabled = false }
 // Configure ktfmt to use Google Style
 ktfmt { googleStyle() }
 
+// ktfmt 0.65.1 uses compiler internals that changed in Kotlin 2.5.
+// Keep its parser on the declared version without changing the app or test classpaths.
+configurations.named("ktfmt") {
+  resolutionStrategy.eachDependency {
+    if (requested.group == "org.jetbrains.kotlin") useVersion("2.4.10")
+  }
+}
+
 tasks.jacocoTestReport {
   dependsOn(tasks.test)
   reports {
