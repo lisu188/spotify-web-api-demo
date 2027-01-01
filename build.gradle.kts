@@ -3,7 +3,7 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 val javaVersion = (project.findProperty("javaVersion") as String?)?.toInt() ?: 21
 
 plugins {
-  id("org.springframework.boot") version "4.1.2"
+  id("org.springframework.boot") version "4.2.1"
   alias(libs.plugins.kotlin.jvm)
   alias(libs.plugins.kotlin.spring)
   id("io.spring.dependency-management") version "1.1.7"
